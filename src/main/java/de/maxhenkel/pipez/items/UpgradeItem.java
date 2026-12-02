@@ -17,10 +17,11 @@ import de.maxhenkel.pipez.ModCreativeTabs;
 import de.maxhenkel.pipez.PipezMod;
 import de.maxhenkel.pipez.Upgrade;
 import de.maxhenkel.pipez.blocks.PipeBlock;
+import de.maxhenkel.pipez.blocks.tileentity.types.EuPipeType;
 
 public class UpgradeItem extends Item {
 
-    public static final String[] CONFIG_KEYS = new String[] { "Item", "Fluid", "Energy" };
+    public static final String[] CONFIG_KEYS = new String[] { "Item", "Fluid", "Energy", "Eu" };
 
     private final Upgrade tier;
 
@@ -44,6 +45,7 @@ public class UpgradeItem extends Item {
     @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, EntityPlayer player, List<String> tooltip, boolean advanced) {
         super.addInformation(stack, player, tooltip, advanced);
+        tooltip.add(EnumChatFormatting.GRAY + EuPipeType.INSTANCE.getTransferText(tier));
         NBTTagCompound tag = stack.getTagCompound();
         if (tag == null) {
             return;
@@ -57,6 +59,9 @@ public class UpgradeItem extends Item {
         }
         if (tag.hasKey("Fluid")) {
             configured.add(StatCollector.translateToLocal("tooltip.pipez.upgrade.configured.fluid"));
+        }
+        if (tag.hasKey("Eu")) {
+            configured.add(StatCollector.translateToLocal("tooltip.pipez.upgrade.configured.eu"));
         }
         if (!configured.isEmpty()) {
             String joined = String.join(", ", configured);

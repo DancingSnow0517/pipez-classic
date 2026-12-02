@@ -29,6 +29,12 @@ public class ServerConfig {
     public int energyPipeAmountAdvanced = 32768;
     public int energyPipeAmountUltimate = 131072;
 
+    public int euPipeAmperage = 1;
+    public int euPipeAmperageBasic = 4;
+    public int euPipeAmperageImproved = 16;
+    public int euPipeAmperageAdvanced = 64;
+    public int euPipeAmperageUltimate = 256;
+
     public void load(File configFile) {
         Configuration config = new Configuration(configFile);
         config.load();
@@ -168,6 +174,43 @@ public class ServerConfig {
             1,
             Integer.MAX_VALUE,
             "The amount of RF transferred each tick with ultimate upgrade");
+
+        String euCat = "eu_pipe";
+        euPipeAmperage = config.getInt(
+            "amperage_no_upgrade",
+            euCat,
+            1,
+            1,
+            Integer.MAX_VALUE,
+            "The maximum EU amperage transferred each tick without an upgrade");
+        euPipeAmperageBasic = config.getInt(
+            "amperage_basic",
+            euCat,
+            4,
+            1,
+            Integer.MAX_VALUE,
+            "The maximum EU amperage transferred each tick with basic upgrade");
+        euPipeAmperageImproved = config.getInt(
+            "amperage_improved",
+            euCat,
+            16,
+            1,
+            Integer.MAX_VALUE,
+            "The maximum EU amperage transferred each tick with improved upgrade");
+        euPipeAmperageAdvanced = config.getInt(
+            "amperage_advanced",
+            euCat,
+            64,
+            1,
+            Integer.MAX_VALUE,
+            "The maximum EU amperage transferred each tick with advanced upgrade");
+        euPipeAmperageUltimate = config.getInt(
+            "amperage_ultimate",
+            euCat,
+            256,
+            1,
+            Integer.MAX_VALUE,
+            "The maximum EU amperage transferred each tick with ultimate upgrade");
 
         if (config.hasChanged()) {
             config.save();

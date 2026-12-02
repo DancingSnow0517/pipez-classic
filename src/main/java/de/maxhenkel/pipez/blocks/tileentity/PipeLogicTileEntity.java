@@ -6,14 +6,19 @@ import net.minecraftforge.common.util.ForgeDirection;
 import cofh.api.energy.IEnergyReceiver;
 import cpw.mods.fml.common.Optional;
 import de.maxhenkel.pipez.blocks.tileentity.types.EnergyPipeType;
+import de.maxhenkel.pipez.blocks.tileentity.types.EuPipeType;
 import de.maxhenkel.pipez.blocks.tileentity.types.PipeType;
+import gregtech.api.interfaces.tileentity.IEnergyConnected;
 
-@Optional.Interface(iface = "cofh.api.energy.IEnergyReceiver", modid = "CoFHAPI|energy")
-public abstract class PipeLogicTileEntity extends UpgradeTileEntity implements IEnergyReceiver {
+@Optional.InterfaceList({ @Optional.Interface(iface = "cofh.api.energy.IEnergyReceiver", modid = "CoFHAPI|energy"),
+    @Optional.Interface(iface = "gregtech.api.interfaces.tileentity.IEnergyConnected", modid = "gregtech") })
+public abstract class PipeLogicTileEntity extends UpgradeTileEntity implements IEnergyReceiver, IEnergyConnected {
 
     protected final PipeType<?>[] types;
     protected final int[][] rrIndex;
     protected final long[] lastEnergyReceived;
+    protected final long[] euLastTick;
+    protected final long[] euAmpsUsedThisTick;
 
     private int recursionDepth;
 
@@ -22,6 +27,8 @@ public abstract class PipeLogicTileEntity extends UpgradeTileEntity implements I
         this.types = types;
         this.rrIndex = new int[6][types.length];
         this.lastEnergyReceived = new long[6];
+        this.euLastTick = new long[6];
+        this.euAmpsUsedThisTick = new long[6];
     }
 
     public boolean hasType(PipeType<?> type) {
@@ -160,5 +167,78 @@ public abstract class PipeLogicTileEntity extends UpgradeTileEntity implements I
     @Optional.Method(modid = "CoFHAPI|energy")
     public int getMaxEnergyStored(ForgeDirection from) {
         return hasType(EnergyPipeType.INSTANCE) && isExtracting(from) ? EnergyPipeType.INSTANCE.getRate(this, from) : 0;
+    }
+
+    public long getRemainingEuAmpsThisTick(ForgeDirection side, long maxAmps) {
+        if (worldObj == null || side == ForgeDirection.UNKNOWN) {
+            return 0L;
+        }
+        int ord = side.ordinal();
+        long now = worldObj.getTotalWorldTime();
+        if (euLastTick[ord] != now) {
+            euLastTick[ord] = now;
+            euAmpsUsedThisTick[ord] = 0L;
+        }
+        return Math.max(0L, maxAmps - euAmpsUsedThisTick[ord]);
+    }
+
+    public void recordEuAmpsUsedThisTick(ForgeDirection side, long amps) {
+        if (worldObj == null || side == ForgeDirection.UNKNOWN || amps <= 0L) {
+            return;
+        }
+        int ord = side.ordinal();
+        long now = worldObj.getTotalWorldTime();
+        if (euLastTick[ord] != now) {
+            euLastTick[ord] = now;
+            euAmpsUsedThisTick[ord] = 0L;
+        }
+        euAmpsUsedThisTick[ord] += amps;
+    }
+
+    @Override
+    @Optional.Method(modid = "gregtech")
+    public byte getColorization() {
+        return -1;
+    }
+
+    @Override
+    @Optional.Method(modid = "gregtech")
+    public byte setColorization(byte aColor) {
+        return -1;
+    }
+
+    @Override
+    @Optional.Method(modid = "gregtech")
+    public boolean inputEnergyFrom(ForgeDirection side) {
+        return side != ForgeDirection.UNKNOWN && hasType(EuPipeType.INSTANCE) && isExtracting(side);
+    }
+
+    @Override
+    @Optional.Method(modid = "gregtech")
+    public boolean inputEnergyFrom(ForgeDirection side, boolean waitForActive) {
+        return inputEnergyFrom(side);
+    }
+
+    @Override
+    @Optional.Method(modid = "gregtech")
+    public boolean outputsEnergyTo(ForgeDirection side) {
+        return side != ForgeDirection.UNKNOWN && hasType(EuPipeType.INSTANCE)
+            && !isExtracting(side)
+            && !isDisconnected(side);
+    }
+
+    @Override
+    @Optional.Method(modid = "gregtech")
+    public boolean outputsEnergyTo(ForgeDirection side, boolean waitForActive) {
+        return outputsEnergyTo(side);
+    }
+
+    @Override
+    @Optional.Method(modid = "gregtech")
+    public long injectEnergyUnits(ForgeDirection side, long aVoltage, long aAmperage) {
+        if (worldObj == null || worldObj.isRemote || !inputEnergyFrom(side)) {
+            return 0L;
+        }
+        return EuPipeType.INSTANCE.inject(this, side, aVoltage, aAmperage);
     }
 }

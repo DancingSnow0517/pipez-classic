@@ -96,7 +96,7 @@ public class WailaPipezProvider implements IWailaDataProvider {
         NBTTagList list = new NBTTagList();
         for (PipeType<?> pipeType : pipeTe.getPipeTypes()) {
             if (pipeTe.isEnabled(selectedSide, pipeType)) {
-                list.appendTag(new NBTTagString(pipeType.getTransferText(pipeTe.getUpgrade(selectedSide))));
+                list.appendTag(new NBTTagString(pipeType.getTransferText(pipeTe, pipeTe.getUpgrade(selectedSide))));
             }
         }
         tag.setTag("PipezTooltips", list);

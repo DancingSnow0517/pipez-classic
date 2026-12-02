@@ -24,6 +24,7 @@ import net.minecraftforge.fluids.IFluidHandler;
 import de.maxhenkel.pipez.BlockPos;
 import de.maxhenkel.pipez.DirectionalPosition;
 import de.maxhenkel.pipez.blocks.PipeBlock;
+import de.maxhenkel.pipez.utils.EuUtils;
 import de.maxhenkel.pipez.utils.InventoryUtils;
 import de.maxhenkel.pipez.utils.RfUtils;
 
@@ -434,6 +435,14 @@ public abstract class PipeTileEntity extends TileEntity {
                 return false;
             }
             return RfUtils.isEnergyReceiver(te, direction);
+        }
+
+        public boolean isEuReceiver() {
+            TileEntity te = getTileEntity();
+            if (te == null || te instanceof PipeTileEntity) {
+                return false;
+            }
+            return EuUtils.isEuReceiver(te, direction);
         }
 
         @Override

@@ -37,6 +37,10 @@ public abstract class PipeType<T> {
 
     public abstract String getTransferText(@Nullable Upgrade upgrade);
 
+    public String getTransferText(PipeLogicTileEntity tileEntity, @Nullable Upgrade upgrade) {
+        return getTransferText(upgrade);
+    }
+
     public boolean hasFilter() {
         return true;
     }
