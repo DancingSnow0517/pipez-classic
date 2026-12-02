@@ -1,32 +1,50 @@
 package de.maxhenkel.pipez.gui;
 
-import de.maxhenkel.corelib.inventory.ContainerBase;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.InventoryPlayer;
+import net.minecraft.inventory.Container;
+import net.minecraft.inventory.Slot;
+import net.minecraft.item.ItemStack;
+import net.minecraftforge.common.util.ForgeDirection;
+
 import de.maxhenkel.pipez.Filter;
 import de.maxhenkel.pipez.blocks.tileentity.PipeLogicTileEntity;
-import net.minecraft.core.Direction;
-import net.minecraft.world.Container;
-import net.minecraft.world.entity.player.Player;
 
-public class FilterContainer extends ContainerBase implements IPipeContainer {
+public class FilterContainer extends Container implements IPipeContainer {
 
-    private PipeLogicTileEntity pipe;
-    private Direction side;
-    private int index;
+    private final PipeLogicTileEntity pipe;
+    private final ForgeDirection side;
+    private final int index;
     private Filter<?, ?> filter;
 
-    public FilterContainer(int id, Container playerInventory, PipeLogicTileEntity pipe, Direction side, int index, Filter<?, ?> filter) {
-        super(Containers.FILTER.get(), id, playerInventory, null);
+    public FilterContainer(InventoryPlayer playerInventory, PipeLogicTileEntity pipe, ForgeDirection side, int index,
+        Filter<?, ?> filter) {
         this.pipe = pipe;
         this.side = side;
         this.index = index;
         this.filter = filter;
 
-        addPlayerInventorySlots();
+        // Player inventory (offset +56 -> y = 140..194, hotbar y = 198)
+        int invOffset = 56;
+        for (int row = 0; row < 3; row++) {
+            for (int col = 0; col < 9; col++) {
+                addSlotToContainer(
+                    new Slot(playerInventory, col + row * 9 + 9, 8 + col * 18, 84 + invOffset + row * 18));
+            }
+        }
+        for (int col = 0; col < 9; col++) {
+            addSlotToContainer(new Slot(playerInventory, col, 8 + col * 18, 142 + invOffset));
+        }
     }
 
     @Override
     public PipeLogicTileEntity getPipe() {
         return pipe;
+    }
+
+    @Override
+    public ForgeDirection getSide() {
+        return side;
     }
 
     public int getIndex() {
@@ -37,24 +55,18 @@ public class FilterContainer extends ContainerBase implements IPipeContainer {
         return filter;
     }
 
-    @Override
-    public Direction getSide() {
-        return side;
+    public void setFilter(Filter<?, ?> filter) {
+        this.filter = filter;
     }
 
     @Override
-    public int getInventorySize() {
-        return 0;
+    public boolean canInteractWith(EntityPlayer player) {
+        return !pipe.isInvalid() && pipe.isExtracting(side)
+            && player.getDistanceSq(pipe.xCoord + 0.5D, pipe.yCoord + 0.5D, pipe.zCoord + 0.5D) <= 64.0D;
     }
 
     @Override
-    public int getInvOffset() {
-        return 56;
+    public ItemStack transferStackInSlot(EntityPlayer player, int slotIndex) {
+        return null;
     }
-
-    @Override
-    public boolean stillValid(Player player) {
-        return !pipe.isRemoved();
-    }
-
 }

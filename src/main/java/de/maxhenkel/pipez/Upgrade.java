@@ -15,7 +15,6 @@ public enum Upgrade {
     private final boolean canChangeDistributionMode;
     private final boolean canChangeFilter;
 
-
     Upgrade(String name, boolean canChangeRedstoneMode, boolean canChangeDistributionMode, boolean canChangeFilter) {
         this.name = name;
         this.canChangeRedstoneMode = canChangeRedstoneMode;
@@ -40,24 +39,14 @@ public enum Upgrade {
     }
 
     public static boolean canChangeRedstoneMode(@Nullable Upgrade upgrade) {
-        if (upgrade == null) {
-            return false;
-        }
-        return upgrade.canChangeRedstoneMode();
+        return upgrade != null && upgrade.canChangeRedstoneMode();
     }
 
     public static boolean canChangeDistributionMode(@Nullable Upgrade upgrade) {
-        if (upgrade == null) {
-            return false;
-        }
-        return upgrade.canChangeDistributionMode();
+        return upgrade != null && upgrade.canChangeDistributionMode();
     }
 
     public static boolean canChangeFilter(@Nullable Upgrade upgrade) {
-        if (upgrade == null) {
-            return false;
-        }
-        return upgrade.canChangeFilter();
+        return upgrade != null && upgrade.canChangeFilter();
     }
-
 }

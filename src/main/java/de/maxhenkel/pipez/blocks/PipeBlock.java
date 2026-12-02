@@ -1,533 +1,569 @@
 package de.maxhenkel.pipez.blocks;
 
-import de.maxhenkel.corelib.block.VoxelUtils;
-import de.maxhenkel.corelib.blockentity.SimpleBlockEntityTicker;
-import de.maxhenkel.corelib.helpers.Pair;
-import de.maxhenkel.corelib.helpers.Triple;
-import de.maxhenkel.pipez.blocks.tileentity.PipeTileEntity;
-import de.maxhenkel.pipez.blocks.tileentity.UpgradeTileEntity;
-import de.maxhenkel.pipez.items.UpgradeItem;
-import de.maxhenkel.pipez.items.WrenchItem;
-import net.minecraft.client.Minecraft;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
-import net.minecraft.tags.FluidTags;
-import net.minecraft.util.Prediction;
-import net.minecraft.util.RandomSource;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.InteractionResult;
-import net.minecraft.world.entity.ai.attributes.AttributeInstance;
-import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.context.BlockPlaceContext;
-import net.minecraft.world.level.*;
-import net.minecraft.world.level.block.*;
-import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraft.world.level.block.entity.BlockEntityTicker;
-import net.minecraft.world.level.block.entity.BlockEntityType;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.StateDefinition;
-import net.minecraft.world.level.block.state.properties.BlockStateProperties;
-import net.minecraft.world.level.block.state.properties.BooleanProperty;
-import net.minecraft.world.level.material.*;
-import net.minecraft.world.level.redstone.Orientation;
-import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.HitResult;
-import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.phys.shapes.CollisionContext;
-import net.minecraft.world.phys.shapes.EntityCollisionContext;
-import net.minecraft.world.phys.shapes.VoxelShape;
-
-import javax.annotation.Nullable;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.List;
 
-public abstract class PipeBlock extends Block implements SimpleWaterloggedBlock, EntityBlock {
+import javax.annotation.Nullable;
 
-    public static final BooleanProperty DOWN = BooleanProperty.create("down");
-    public static final BooleanProperty UP = BooleanProperty.create("up");
-    public static final BooleanProperty NORTH = BooleanProperty.create("north");
-    public static final BooleanProperty SOUTH = BooleanProperty.create("south");
-    public static final BooleanProperty WEST = BooleanProperty.create("west");
-    public static final BooleanProperty EAST = BooleanProperty.create("east");
-    public static final BooleanProperty HAS_DATA = BooleanProperty.create("has_data");
-    public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
+import net.minecraft.block.Block;
+import net.minecraft.block.material.Material;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.ItemStack;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.MovingObjectPosition;
+import net.minecraft.util.Vec3;
+import net.minecraft.world.IBlockAccess;
+import net.minecraft.world.World;
+import net.minecraftforge.common.util.ForgeDirection;
 
-    protected PipeBlock(Properties properties) {
-        super(properties.mapColor(MapColor.COLOR_GRAY).strength(0.5F).sound(SoundType.METAL).pushReaction(PushReaction.IMMOVEABLE));
+import de.maxhenkel.pipez.CommonProxy;
+import de.maxhenkel.pipez.ModCreativeTabs;
+import de.maxhenkel.pipez.PipezMod;
+import de.maxhenkel.pipez.blocks.tileentity.PipeLogicTileEntity;
+import de.maxhenkel.pipez.blocks.tileentity.PipeTileEntity;
+import de.maxhenkel.pipez.blocks.tileentity.UpgradeTileEntity;
+import de.maxhenkel.pipez.gui.PipezGuiHandler;
+import de.maxhenkel.pipez.items.UpgradeItem;
+import de.maxhenkel.pipez.items.WrenchItem;
 
-        registerDefaultState(stateDefinition.any()
-                .setValue(UP, false)
-                .setValue(DOWN, false)
-                .setValue(NORTH, false)
-                .setValue(SOUTH, false)
-                .setValue(EAST, false)
-                .setValue(WEST, false)
-                .setValue(HAS_DATA, false)
-                .setValue(WATERLOGGED, false)
-        );
+public abstract class PipeBlock extends Block {
+
+    public static final double CORE_MIN = 5.0D / 16.0D;
+    public static final double CORE_MAX = 11.0D / 16.0D;
+    public static final double EXTRACT_MIN = 4.0D / 16.0D;
+    public static final double EXTRACT_MAX = 12.0D / 16.0D;
+    public static final double EXTRACT_THICK = 1.0D / 16.0D;
+
+    public static final AxisAlignedBB BOX_CORE = AxisAlignedBB
+        .getBoundingBox(CORE_MIN, CORE_MIN, CORE_MIN, CORE_MAX, CORE_MAX, CORE_MAX);
+
+    public static final AxisAlignedBB[] BOX_ARMS = new AxisAlignedBB[6];
+    public static final AxisAlignedBB[] BOX_EXTRACTS = new AxisAlignedBB[6];
+    public static final AxisAlignedBB[] BOX_ARM_COMBINED_EXTRACT = new AxisAlignedBB[6];
+
+    static {
+        // DOWN (0): y 0..5/16
+        BOX_ARMS[ForgeDirection.DOWN.ordinal()] = AxisAlignedBB
+            .getBoundingBox(CORE_MIN, 0.0D, CORE_MIN, CORE_MAX, CORE_MIN, CORE_MAX);
+        BOX_EXTRACTS[ForgeDirection.DOWN.ordinal()] = AxisAlignedBB
+            .getBoundingBox(EXTRACT_MIN, 0.0D, EXTRACT_MIN, EXTRACT_MAX, EXTRACT_THICK, EXTRACT_MAX);
+        BOX_ARM_COMBINED_EXTRACT[ForgeDirection.DOWN.ordinal()] = AxisAlignedBB
+            .getBoundingBox(EXTRACT_MIN, 0.0D, EXTRACT_MIN, EXTRACT_MAX, CORE_MIN, EXTRACT_MAX);
+
+        // UP (1): y 11/16..1
+        BOX_ARMS[ForgeDirection.UP.ordinal()] = AxisAlignedBB
+            .getBoundingBox(CORE_MIN, CORE_MAX, CORE_MIN, CORE_MAX, 1.0D, CORE_MAX);
+        BOX_EXTRACTS[ForgeDirection.UP.ordinal()] = AxisAlignedBB
+            .getBoundingBox(EXTRACT_MIN, 1.0D - EXTRACT_THICK, EXTRACT_MIN, EXTRACT_MAX, 1.0D, EXTRACT_MAX);
+        BOX_ARM_COMBINED_EXTRACT[ForgeDirection.UP.ordinal()] = AxisAlignedBB
+            .getBoundingBox(EXTRACT_MIN, CORE_MAX, EXTRACT_MIN, EXTRACT_MAX, 1.0D, EXTRACT_MAX);
+
+        // NORTH (2): z 0..5/16
+        BOX_ARMS[ForgeDirection.NORTH.ordinal()] = AxisAlignedBB
+            .getBoundingBox(CORE_MIN, CORE_MIN, 0.0D, CORE_MAX, CORE_MAX, CORE_MIN);
+        BOX_EXTRACTS[ForgeDirection.NORTH.ordinal()] = AxisAlignedBB
+            .getBoundingBox(EXTRACT_MIN, EXTRACT_MIN, 0.0D, EXTRACT_MAX, EXTRACT_MAX, EXTRACT_THICK);
+        BOX_ARM_COMBINED_EXTRACT[ForgeDirection.NORTH.ordinal()] = AxisAlignedBB
+            .getBoundingBox(EXTRACT_MIN, EXTRACT_MIN, 0.0D, EXTRACT_MAX, EXTRACT_MAX, CORE_MIN);
+
+        // SOUTH (3): z 11/16..1
+        BOX_ARMS[ForgeDirection.SOUTH.ordinal()] = AxisAlignedBB
+            .getBoundingBox(CORE_MIN, CORE_MIN, CORE_MAX, CORE_MAX, CORE_MAX, 1.0D);
+        BOX_EXTRACTS[ForgeDirection.SOUTH.ordinal()] = AxisAlignedBB
+            .getBoundingBox(EXTRACT_MIN, EXTRACT_MIN, 1.0D - EXTRACT_THICK, EXTRACT_MAX, EXTRACT_MAX, 1.0D);
+        BOX_ARM_COMBINED_EXTRACT[ForgeDirection.SOUTH.ordinal()] = AxisAlignedBB
+            .getBoundingBox(EXTRACT_MIN, EXTRACT_MIN, CORE_MAX, EXTRACT_MAX, EXTRACT_MAX, 1.0D);
+
+        // WEST (4): x 0..5/16
+        BOX_ARMS[ForgeDirection.WEST.ordinal()] = AxisAlignedBB
+            .getBoundingBox(0.0D, CORE_MIN, CORE_MIN, CORE_MIN, CORE_MAX, CORE_MAX);
+        BOX_EXTRACTS[ForgeDirection.WEST.ordinal()] = AxisAlignedBB
+            .getBoundingBox(0.0D, EXTRACT_MIN, EXTRACT_MIN, EXTRACT_THICK, EXTRACT_MAX, EXTRACT_MAX);
+        BOX_ARM_COMBINED_EXTRACT[ForgeDirection.WEST.ordinal()] = AxisAlignedBB
+            .getBoundingBox(0.0D, EXTRACT_MIN, EXTRACT_MIN, CORE_MIN, EXTRACT_MAX, EXTRACT_MAX);
+
+        // EAST (5): x 11/16..1
+        BOX_ARMS[ForgeDirection.EAST.ordinal()] = AxisAlignedBB
+            .getBoundingBox(CORE_MAX, CORE_MIN, CORE_MIN, 1.0D, CORE_MAX, CORE_MAX);
+        BOX_EXTRACTS[ForgeDirection.EAST.ordinal()] = AxisAlignedBB
+            .getBoundingBox(1.0D - EXTRACT_THICK, EXTRACT_MIN, EXTRACT_MIN, 1.0D, EXTRACT_MAX, EXTRACT_MAX);
+        BOX_ARM_COMBINED_EXTRACT[ForgeDirection.EAST.ordinal()] = AxisAlignedBB
+            .getBoundingBox(CORE_MAX, EXTRACT_MIN, EXTRACT_MIN, 1.0D, EXTRACT_MAX, EXTRACT_MAX);
+    }
+
+    protected PipeBlock(String name) {
+        super(Material.iron);
+        setHardness(0.5F);
+        setResistance(5.0F);
+        setStepSound(soundTypeMetal);
+        setHarvestLevel("pickaxe", 0);
+        setBlockName(PipezMod.MODID + "." + name);
+        setBlockTextureName(PipezMod.MODID + ":" + name);
+        setCreativeTab(ModCreativeTabs.TAB_PIPEZ);
+    }
+
+    @Override
+    public boolean isOpaqueCube() {
+        return false;
+    }
+
+    @Override
+    public boolean renderAsNormalBlock() {
+        return false;
+    }
+
+    @Override
+    public int getRenderType() {
+        return CommonProxy.pipeRenderId;
+    }
+
+    @Override
+    public boolean hasTileEntity(int metadata) {
+        return metadata != 0;
     }
 
     @Nullable
     @Override
-    public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state, BlockEntityType<T> type) {
-        return new SimpleBlockEntityTicker<>();
-    }
-
-    @Override
-    protected InteractionResult useItemOn(ItemStack itemStack, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
-        Direction side = getSelection(state, level, pos, hit.getLocation()).getKey();
-        if (side != null) {
-            return onPipeSideActivated(itemStack, state, level, pos, player, hand, hit, side);
-        } else {
-            return super.useItemOn(itemStack, state, level, pos, player, hand, hit);
-        }
-    }
-
-    public InteractionResult onWrenchClicked(BlockState state, Level worldIn, BlockPos pos, Player player, InteractionHand handIn, BlockHitResult hit, Direction side) {
-        if (!player.isShiftKeyDown()) {
-            return InteractionResult.PASS;
-        }
-        if (side != null) {
-            if (worldIn.getBlockState(pos.relative(side)).getBlock() != this) {
-                boolean extracting = isExtracting(worldIn, pos, side);
-                if (extracting) {
-                    setExtracting(worldIn, pos, side, false);
-                    setDisconnected(worldIn, pos, side, true);
-                } else {
-                    setExtracting(worldIn, pos, side, true);
-                    setDisconnected(worldIn, pos, side, false);
-                }
-            } else {
-                setDisconnected(worldIn, pos, side, true);
-            }
-        } else {
-            // Core
-            side = hit.getDirection();
-            if (worldIn.getBlockState(pos.relative(side)).getBlock() != this) {
-                setExtracting(worldIn, pos, side, false);
-                if (isAbleToConnect(worldIn, pos, side)) {
-                    setDisconnected(worldIn, pos, side, false);
-                }
-            } else {
-                setDisconnected(worldIn, pos, side, false);
-                setDisconnected(worldIn, pos.relative(side), side.getOpposite(), false);
-            }
-        }
-
-        PipeTileEntity.markPipesDirty(worldIn, pos);
-        return InteractionResult.SUCCESS;
-    }
-
-    public InteractionResult onPipeSideActivated(ItemStack itemStack, BlockState state, Level worldIn, BlockPos pos, Player player, InteractionHand handIn, BlockHitResult hit, Direction direction) {
-        return super.useItemOn(itemStack, state, worldIn, pos, player, handIn, hit);
-    }
-
-    public InteractionResult onPipeSideForceActivated(BlockState state, Level world, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit, @Nullable Direction side) {
-        ItemStack heldItem = player.getItemInHand(hand);
-        if (WrenchItem.isWrench(heldItem)) {
-            return onWrenchClicked(state, world, pos, player, hand, hit, side);
-        } else if (heldItem.getItem() instanceof UpgradeItem && player.isShiftKeyDown() && side != null) {
-            BlockEntity te = world.getBlockEntity(pos);
-            if (!(te instanceof UpgradeTileEntity upgradeTe)) {
-                return InteractionResult.PASS;
-            }
-            if (!upgradeTe.isExtracting(side)) {
-                return InteractionResult.PASS;
-            }
-            ItemStack oldUpgrade;
-            if (player.getAbilities().instabuild) {
-                oldUpgrade = upgradeTe.setUpgradeItem(side, heldItem.copy().split(1));
-            } else {
-                oldUpgrade = upgradeTe.setUpgradeItem(side, heldItem.split(1));
-            }
-            if (heldItem.isEmpty()) {
-                player.setItemInHand(hand, oldUpgrade);
-            } else {
-                if (!player.getInventory().add(oldUpgrade)) {
-                    player.drop(oldUpgrade, true, Prediction.SERVER_ONLY);
-                }
-            }
-            return InteractionResult.SUCCESS;
-        }
-
-        return InteractionResult.PASS;
-    }
-
-    public BooleanProperty getProperty(Direction side) {
-        switch (side) {
-            case NORTH:
-                return NORTH;
-            case SOUTH:
-                return SOUTH;
-            case EAST:
-                return EAST;
-            case WEST:
-                return WEST;
-            case UP:
-                return UP;
-            case DOWN:
-            default:
-                return DOWN;
-        }
-    }
-
-    public boolean isExtracting(LevelAccessor world, BlockPos pos, Direction side) {
-        PipeTileEntity pipe = getTileEntity(world, pos);
-        if (pipe == null) {
-            return false;
-        }
-        return pipe.isExtracting(side);
-    }
-
-    public boolean isDisconnected(LevelAccessor world, BlockPos pos, Direction side) {
-        PipeTileEntity pipe = getTileEntity(world, pos);
-        if (pipe == null) {
-            return false;
-        }
-        return pipe.isDisconnected(side);
-    }
-
-    public void setHasData(Level world, BlockPos pos, boolean hasData) {
-        BlockState blockState = world.getBlockState(pos);
-        world.setBlockAndUpdate(pos, blockState.setValue(HAS_DATA, hasData));
-        if (!hasData) {
-            world.removeBlockEntity(pos);
-        }
-    }
-
-    public void setExtracting(Level world, BlockPos pos, Direction side, boolean extracting) {
-        PipeTileEntity pipe = getTileEntity(world, pos);
-        if (pipe == null) {
-            if (extracting) {
-                setHasData(world, pos, true);
-                pipe = getTileEntity(world, pos);
-                if (pipe != null) {
-                    pipe.setExtracting(side, extracting);
-                }
-            }
-        } else {
-            pipe.setExtracting(side, extracting);
-            if (!pipe.hasReasonToStay()) {
-                setHasData(world, pos, false);
-            }
-        }
-        BlockState blockState = world.getBlockState(pos);
-        BooleanProperty sideProperty = getProperty(side);
-        boolean connected = blockState.getValue(sideProperty);
-        world.setBlockAndUpdate(pos, blockState.setValue(sideProperty, !connected));
-        world.setBlockAndUpdate(pos, blockState.setValue(sideProperty, connected));
-    }
-
-    public void setDisconnected(Level world, BlockPos pos, Direction side, boolean disconnected) {
-        PipeTileEntity pipe = getTileEntity(world, pos);
-        if (pipe == null) {
-            if (disconnected) {
-                setHasData(world, pos, true);
-                pipe = getTileEntity(world, pos);
-                if (pipe != null) {
-                    pipe.setDisconnected(side, disconnected);
-                    world.setBlockAndUpdate(pos, world.getBlockState(pos).setValue(getProperty(side), false));
-                }
-            }
-        } else {
-            pipe.setDisconnected(side, disconnected);
-            if (!pipe.hasReasonToStay()) {
-                setHasData(world, pos, false);
-            }
-            world.setBlockAndUpdate(pos, world.getBlockState(pos).setValue(getProperty(side), !disconnected));
-        }
-    }
+    public abstract TileEntity createTileEntity(World world, int metadata);
 
     @Nullable
-    public PipeTileEntity getTileEntity(LevelAccessor world, BlockPos pos) {
-        BlockEntity te = world.getBlockEntity(pos);
+    public PipeTileEntity getTileEntity(IBlockAccess world, int x, int y, int z) {
+        if (world.getBlockMetadata(x, y, z) == 0) {
+            return null;
+        }
+        TileEntity te = world.getTileEntity(x, y, z);
         if (te instanceof PipeTileEntity) {
             return (PipeTileEntity) te;
         }
         return null;
     }
 
-    @Override
-    public BlockState getStateForPlacement(BlockPlaceContext context) {
-        return getState(context.getLevel(), context.getClickedPos(), null);
+    public boolean isExtracting(IBlockAccess world, int x, int y, int z, ForgeDirection side) {
+        PipeTileEntity pipe = getTileEntity(world, x, y, z);
+        return pipe != null && pipe.isExtracting(side);
     }
 
-    private BlockState getState(Level world, BlockPos pos, @Nullable BlockState oldState) {
-        FluidState fluidState = world.getFluidState(pos);
-        boolean hasData = false;
-        if (oldState != null && oldState.getBlock() == this) {
-            hasData = oldState.getValue(HAS_DATA);
+    public boolean isDisconnected(IBlockAccess world, int x, int y, int z, ForgeDirection side) {
+        PipeTileEntity pipe = getTileEntity(world, x, y, z);
+        return pipe != null && pipe.isDisconnected(side);
+    }
+
+    public void setHasData(World world, int x, int y, int z, boolean hasData) {
+        int newMeta = hasData ? 1 : 0;
+        if (world.getBlockMetadata(x, y, z) != newMeta) {
+            world.setBlockMetadataWithNotify(x, y, z, newMeta, 3);
         }
-        return defaultBlockState()
-                .setValue(UP, isConnected(world, pos, Direction.UP))
-                .setValue(DOWN, isConnected(world, pos, Direction.DOWN))
-                .setValue(NORTH, isConnected(world, pos, Direction.NORTH))
-                .setValue(SOUTH, isConnected(world, pos, Direction.SOUTH))
-                .setValue(EAST, isConnected(world, pos, Direction.EAST))
-                .setValue(WEST, isConnected(world, pos, Direction.WEST))
-                .setValue(HAS_DATA, hasData)
-                .setValue(WATERLOGGED, fluidState.is(FluidTags.WATER) && fluidState.getAmount() == 8);
+        if (hasData) {
+            if (world.getTileEntity(x, y, z) == null) {
+                TileEntity te = createTileEntity(world, 1);
+                if (te != null) {
+                    world.setTileEntity(x, y, z, te);
+                }
+            }
+        } else {
+            world.removeTileEntity(x, y, z);
+        }
+        world.markBlockForUpdate(x, y, z);
     }
 
-    public boolean isConnected(Level world, BlockPos pos, Direction facing) {
-        PipeTileEntity pipe = getTileEntity(world, pos);
-        PipeTileEntity other = getTileEntity(world, pos.relative(facing));
+    public void setExtracting(World world, int x, int y, int z, ForgeDirection side, boolean extracting) {
+        PipeTileEntity pipe = getTileEntity(world, x, y, z);
+        if (pipe == null) {
+            if (extracting) {
+                setHasData(world, x, y, z, true);
+                pipe = getTileEntity(world, x, y, z);
+                if (pipe != null) {
+                    pipe.setExtracting(side, true);
+                }
+            }
+        } else {
+            pipe.setExtracting(side, extracting);
+            if (!pipe.hasReasonToStay()) {
+                setHasData(world, x, y, z, false);
+            }
+        }
+        world.markBlockForUpdate(x, y, z);
+        world.notifyBlocksOfNeighborChange(x, y, z, this);
+    }
 
-        if (!isAbleToConnect(world, pos, facing)) {
+    public void setDisconnected(World world, int x, int y, int z, ForgeDirection side, boolean disconnected) {
+        PipeTileEntity pipe = getTileEntity(world, x, y, z);
+        if (pipe == null) {
+            if (disconnected) {
+                setHasData(world, x, y, z, true);
+                pipe = getTileEntity(world, x, y, z);
+                if (pipe != null) {
+                    pipe.setDisconnected(side, true);
+                }
+            }
+        } else {
+            pipe.setDisconnected(side, disconnected);
+            if (!pipe.hasReasonToStay()) {
+                setHasData(world, x, y, z, false);
+            }
+        }
+        world.markBlockForUpdate(x, y, z);
+        world.notifyBlocksOfNeighborChange(x, y, z, this);
+    }
+
+    public boolean isConnected(IBlockAccess world, int x, int y, int z, ForgeDirection facing) {
+        if (facing == ForgeDirection.UNKNOWN) {
             return false;
         }
-        boolean canSelfConnect = pipe == null || !pipe.isDisconnected(facing);
-        if (!canSelfConnect) {
+        if (!isAbleToConnect(world, x, y, z, facing)) {
             return false;
         }
-        boolean canSideConnect = other == null || !other.isDisconnected(facing.getOpposite());
-        return canSideConnect;
-    }
-
-    public boolean isAbleToConnect(Level world, BlockPos pos, Direction facing) {
-        return isPipe(world, pos, facing) || canConnectTo(world, pos, facing);
-    }
-
-    public abstract boolean canConnectTo(Level world, BlockPos pos, Direction facing);
-
-    public abstract boolean isPipe(LevelAccessor world, BlockPos pos, Direction facing);
-
-    @Override
-    protected BlockState updateShape(BlockState state, LevelReader level, ScheduledTickAccess tickAccess, BlockPos pos, Direction direction, BlockPos pos1, BlockState state1, RandomSource randomSource) {
-        if (state.getValue(WATERLOGGED)) {
-            tickAccess.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(level));
+        PipeTileEntity pipe = getTileEntity(world, x, y, z);
+        if (pipe != null && pipe.isDisconnected(facing)) {
+            return false;
         }
-        return super.updateShape(state, level, tickAccess, pos, direction, pos1, state1, randomSource);
+        PipeTileEntity other = getTileEntity(world, x + facing.offsetX, y + facing.offsetY, z + facing.offsetZ);
+        return other == null || !other.isDisconnected(facing.getOpposite());
     }
 
-    @Override
-    protected void neighborChanged(BlockState state, Level world, BlockPos pos, Block block, @Nullable Orientation orientation, boolean b) {
-        super.neighborChanged(state, world, pos, block, orientation, b);
-        BlockState newState = getState(world, pos, state);
-        if (!state.getProperties().stream().allMatch(property -> state.getValue(property).equals(newState.getValue(property)))) {
-            world.setBlockAndUpdate(pos, newState);
-            PipeTileEntity.markPipesDirty(world, pos);
-        }
+    public boolean isAbleToConnect(IBlockAccess world, int x, int y, int z, ForgeDirection facing) {
+        return isPipe(world, x, y, z, facing) || canConnectTo(world, x, y, z, facing);
+    }
+
+    public abstract boolean canConnectTo(IBlockAccess world, int x, int y, int z, ForgeDirection facing);
+
+    public boolean isPipe(IBlockAccess world, int x, int y, int z, ForgeDirection facing) {
+        return world.getBlock(x + facing.offsetX, y + facing.offsetY, z + facing.offsetZ) == this;
     }
 
     @Override
-    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(UP, DOWN, NORTH, SOUTH, EAST, WEST, HAS_DATA, WATERLOGGED);
-    }
-
-    public static final VoxelShape SHAPE_NORTH = Block.box(5D, 5D, 0D, 11D, 11D, 5D);
-    public static final VoxelShape SHAPE_SOUTH = Block.box(5D, 5D, 11D, 11D, 11D, 16D);
-    public static final VoxelShape SHAPE_EAST = Block.box(11D, 5D, 5D, 16D, 11D, 11D);
-    public static final VoxelShape SHAPE_WEST = Block.box(0D, 5D, 5D, 5D, 11D, 11D);
-    public static final VoxelShape SHAPE_UP = Block.box(5D, 11D, 5D, 11D, 16D, 11D);
-    public static final VoxelShape SHAPE_DOWN = Block.box(5D, 0D, 5D, 11D, 5D, 11D);
-    public static final VoxelShape SHAPE_CORE = Block.box(5D, 5D, 5D, 11D, 11D, 11D);
-    public static final VoxelShape SHAPE_EXTRACT_NORTH = VoxelUtils.combine(SHAPE_NORTH, Block.box(4D, 4D, 0D, 12D, 12D, 1D));
-    public static final VoxelShape SHAPE_EXTRACT_SOUTH = VoxelUtils.combine(SHAPE_SOUTH, Block.box(4D, 4D, 15D, 12D, 12D, 16D));
-    public static final VoxelShape SHAPE_EXTRACT_EAST = VoxelUtils.combine(SHAPE_EAST, Block.box(15D, 4D, 4D, 16D, 12D, 12D));
-    public static final VoxelShape SHAPE_EXTRACT_WEST = VoxelUtils.combine(SHAPE_WEST, Block.box(0D, 4D, 4D, 1D, 12D, 12D));
-    public static final VoxelShape SHAPE_EXTRACT_UP = VoxelUtils.combine(SHAPE_UP, Block.box(4D, 15D, 4D, 12D, 16D, 12D));
-    public static final VoxelShape SHAPE_EXTRACT_DOWN = VoxelUtils.combine(SHAPE_DOWN, Block.box(4D, 0D, 4D, 12D, 1D, 12D));
-
-    public VoxelShape getShape(BlockGetter blockReader, BlockPos pos, BlockState state, boolean advanced) {
-        PipeTileEntity pipe = null;
-        if (advanced && blockReader instanceof LevelAccessor) {
-            pipe = getTileEntity((LevelAccessor) blockReader, pos);
-        }
-
-        VoxelShape shape = SHAPE_CORE;
-        if (state.getValue(UP)) {
-            if (pipe != null && pipe.isExtracting(Direction.UP)) {
-                shape = VoxelUtils.combine(shape, SHAPE_EXTRACT_UP);
-            } else {
-                shape = VoxelUtils.combine(shape, SHAPE_UP);
-            }
-        }
-        if (state.getValue(DOWN)) {
-            if (pipe != null && pipe.isExtracting(Direction.DOWN)) {
-                shape = VoxelUtils.combine(shape, SHAPE_EXTRACT_DOWN);
-            } else {
-                shape = VoxelUtils.combine(shape, SHAPE_DOWN);
-            }
-        }
-        if (state.getValue(SOUTH)) {
-            if (pipe != null && pipe.isExtracting(Direction.SOUTH)) {
-                shape = VoxelUtils.combine(shape, SHAPE_EXTRACT_SOUTH);
-            } else {
-                shape = VoxelUtils.combine(shape, SHAPE_SOUTH);
-            }
-        }
-        if (state.getValue(NORTH)) {
-            if (pipe != null && pipe.isExtracting(Direction.NORTH)) {
-                shape = VoxelUtils.combine(shape, SHAPE_EXTRACT_NORTH);
-            } else {
-                shape = VoxelUtils.combine(shape, SHAPE_NORTH);
-            }
-        }
-        if (state.getValue(EAST)) {
-            if (pipe != null && pipe.isExtracting(Direction.EAST)) {
-                shape = VoxelUtils.combine(shape, SHAPE_EXTRACT_EAST);
-            } else {
-                shape = VoxelUtils.combine(shape, SHAPE_EAST);
-            }
-        }
-        if (state.getValue(WEST)) {
-            if (pipe != null && pipe.isExtracting(Direction.WEST)) {
-                shape = VoxelUtils.combine(shape, SHAPE_EXTRACT_WEST);
-            } else {
-                shape = VoxelUtils.combine(shape, SHAPE_WEST);
-            }
-        }
-        return shape;
+    public void onBlockAdded(World world, int x, int y, int z) {
+        super.onBlockAdded(world, x, y, z);
+        PipeTileEntity.markPipesDirty(world, x, y, z);
     }
 
     @Override
-    public VoxelShape getShape(BlockState state, BlockGetter worldIn, BlockPos pos, CollisionContext context) {
-        if (context instanceof EntityCollisionContext) {
-            EntityCollisionContext ctx = (EntityCollisionContext) context;
-            if (ctx.getEntity() instanceof Player player) {
-                if (player.level().isClientSide()) {
-                    return getSelectionShape(state, worldIn, pos, player);
+    public void breakBlock(World world, int x, int y, int z, Block block, int meta) {
+        TileEntity te = world.getTileEntity(x, y, z);
+        if (te instanceof UpgradeTileEntity) {
+            ((UpgradeTileEntity) te).dropAllUpgrades();
+        }
+        super.breakBlock(world, x, y, z, block, meta);
+        PipeTileEntity.markPipesDirtyAround(world, x, y, z);
+    }
+
+    @Override
+    public void onNeighborBlockChange(World world, int x, int y, int z, Block neighbor) {
+        super.onNeighborBlockChange(world, x, y, z, neighbor);
+        PipeTileEntity.markPipesDirty(world, x, y, z);
+        world.markBlockForUpdate(x, y, z);
+    }
+
+    @Override
+    public void onNeighborChange(IBlockAccess world, int x, int y, int z, int tileX, int tileY, int tileZ) {
+        super.onNeighborChange(world, x, y, z, tileX, tileY, tileZ);
+        if (world instanceof World) {
+            PipeTileEntity.markPipesDirty((World) world, x, y, z);
+            ((World) world).markBlockForUpdate(x, y, z);
+        }
+    }
+
+    public boolean onWrenchClicked(World world, int x, int y, int z, EntityPlayer player, int faceHit,
+        @Nullable ForgeDirection side) {
+        if (!player.isSneaking()) {
+            return false;
+        }
+        if (world.isRemote) {
+            return true;
+        }
+        if (side != null && side != ForgeDirection.UNKNOWN) {
+            int nx = x + side.offsetX;
+            int ny = y + side.offsetY;
+            int nz = z + side.offsetZ;
+            if (world.getBlock(nx, ny, nz) != this) {
+                boolean extracting = isExtracting(world, x, y, z, side);
+                if (extracting) {
+                    setExtracting(world, x, y, z, side, false);
+                    setDisconnected(world, x, y, z, side, true);
+                } else {
+                    setExtracting(world, x, y, z, side, true);
+                    setDisconnected(world, x, y, z, side, false);
+                }
+            } else {
+                setDisconnected(world, x, y, z, side, true);
+            }
+        } else {
+            // Core clicked: reconnect faceHit side
+            ForgeDirection reconnectSide = ForgeDirection.getOrientation(faceHit);
+            if (reconnectSide != ForgeDirection.UNKNOWN) {
+                int nx = x + reconnectSide.offsetX;
+                int ny = y + reconnectSide.offsetY;
+                int nz = z + reconnectSide.offsetZ;
+                if (world.getBlock(nx, ny, nz) != this) {
+                    setExtracting(world, x, y, z, reconnectSide, false);
+                    if (isAbleToConnect(world, x, y, z, reconnectSide)) {
+                        setDisconnected(world, x, y, z, reconnectSide, false);
+                    }
+                } else {
+                    setDisconnected(world, x, y, z, reconnectSide, false);
+                    setDisconnected(world, nx, ny, nz, reconnectSide.getOpposite(), false);
                 }
             }
         }
-        return getShape(worldIn, pos, state, true);
+
+        PipeTileEntity.markPipesDirty(world, x, y, z);
+        return true;
     }
 
-    public VoxelShape getSelectionShape(BlockState state, BlockGetter world, BlockPos pos, Player player) {
-        HitResult hitresult = Minecraft.getInstance().hitResult;
-        if (hitresult == null || hitresult.getType() != HitResult.Type.BLOCK) {
-            return getShape(world, pos, state, true);
+    public boolean onPipeSideForceActivated(World world, int x, int y, int z, EntityPlayer player, int faceHit,
+        @Nullable ForgeDirection side) {
+        ItemStack heldItem = player.getHeldItem();
+        if (WrenchItem.isWrench(heldItem)) {
+            return onWrenchClicked(world, x, y, z, player, faceHit, side);
         }
-        Pair<Direction, VoxelShape> selection = getSelection(state, world, pos, hitresult.getLocation());
-
-        if (selection.getKey() == null) {
-            return getShape(world, pos, state, true);
+        if (heldItem != null && heldItem.getItem() instanceof UpgradeItem
+            && player.isSneaking()
+            && side != null
+            && side != ForgeDirection.UNKNOWN) {
+            TileEntity te = world.getTileEntity(x, y, z);
+            if (!(te instanceof UpgradeTileEntity)) {
+                return false;
+            }
+            UpgradeTileEntity upgradeTe = (UpgradeTileEntity) te;
+            if (!upgradeTe.isExtracting(side)) {
+                return false;
+            }
+            if (world.isRemote) {
+                return true;
+            }
+            ItemStack toInsert = heldItem.copy();
+            toInsert.stackSize = 1;
+            ItemStack oldUpgrade = upgradeTe.setUpgradeItem(side, toInsert);
+            if (!player.capabilities.isCreativeMode) {
+                heldItem.stackSize--;
+                if (heldItem.stackSize <= 0) {
+                    player.inventory.setInventorySlotContents(player.inventory.currentItem, oldUpgrade);
+                } else if (oldUpgrade != null) {
+                    if (!player.inventory.addItemStackToInventory(oldUpgrade)) {
+                        player.dropPlayerItemWithRandomChoice(oldUpgrade, false);
+                    }
+                }
+            } else if (oldUpgrade != null) {
+                if (!player.inventory.addItemStackToInventory(oldUpgrade)) {
+                    player.dropPlayerItemWithRandomChoice(oldUpgrade, false);
+                }
+            }
+            player.inventoryContainer.detectAndSendChanges();
+            return true;
         }
+        return false;
+    }
 
-        if (world.getBlockState(pos.relative(selection.getKey())).getBlock() == this) {
-            if (!WrenchItem.isHoldingWrench(player)) {
-                return getShape(world, pos, state, true);
+    @Override
+    public boolean onBlockActivated(World world, int x, int y, int z, EntityPlayer player, int faceHit, float hitX,
+        float hitY, float hitZ) {
+        ForgeDirection side = getSelectionSide(world, x, y, z, hitX, hitY, hitZ);
+        if (onPipeSideForceActivated(world, x, y, z, player, faceHit, side)) {
+            return true;
+        }
+        if (side != null && side != ForgeDirection.UNKNOWN && isExtracting(world, x, y, z, side)) {
+            TileEntity te = world.getTileEntity(x, y, z);
+            if (te instanceof PipeLogicTileEntity) {
+                if (!world.isRemote) {
+                    PipezGuiHandler.openExtractGui(player, (PipeLogicTileEntity) te, side, -1);
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public void setBlockBoundsBasedOnState(IBlockAccess world, int x, int y, int z) {
+        double minX = CORE_MIN;
+        double minY = CORE_MIN;
+        double minZ = CORE_MIN;
+        double maxX = CORE_MAX;
+        double maxY = CORE_MAX;
+        double maxZ = CORE_MAX;
+
+        PipeTileEntity pipe = getTileEntity(world, x, y, z);
+        for (ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {
+            if (!isConnected(world, x, y, z, dir)) {
+                continue;
+            }
+            AxisAlignedBB box = (pipe != null && pipe.isExtracting(dir)) ? BOX_ARM_COMBINED_EXTRACT[dir.ordinal()]
+                : BOX_ARMS[dir.ordinal()];
+            minX = Math.min(minX, box.minX);
+            minY = Math.min(minY, box.minY);
+            minZ = Math.min(minZ, box.minZ);
+            maxX = Math.max(maxX, box.maxX);
+            maxY = Math.max(maxY, box.maxY);
+            maxZ = Math.max(maxZ, box.maxZ);
+        }
+        setBlockBounds((float) minX, (float) minY, (float) minZ, (float) maxX, (float) maxY, (float) maxZ);
+    }
+
+    @Override
+    public void setBlockBoundsForItemRender() {
+        setBlockBounds(
+            (float) CORE_MIN,
+            (float) CORE_MIN,
+            (float) CORE_MIN,
+            (float) CORE_MAX,
+            (float) CORE_MAX,
+            (float) CORE_MAX);
+    }
+
+    @Override
+    @SuppressWarnings({ "unchecked", "rawtypes" })
+    public void addCollisionBoxesToList(World world, int x, int y, int z, AxisAlignedBB mask, List list,
+        Entity entity) {
+        List<AxisAlignedBB> boxes = getActiveBoxes(world, x, y, z);
+        for (AxisAlignedBB localBox : boxes) {
+            AxisAlignedBB worldBox = localBox.getOffsetBoundingBox(x, y, z);
+            if (mask.intersectsWith(worldBox)) {
+                list.add(worldBox);
+            }
+        }
+    }
+
+    public List<AxisAlignedBB> getActiveBoxes(IBlockAccess world, int x, int y, int z) {
+        List<AxisAlignedBB> boxes = new ArrayList<>(8);
+        boxes.add(BOX_CORE);
+        PipeTileEntity pipe = getTileEntity(world, x, y, z);
+        for (ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {
+            if (isConnected(world, x, y, z, dir)) {
+                boxes.add(BOX_ARMS[dir.ordinal()]);
+                if (pipe != null && pipe.isExtracting(dir)) {
+                    boxes.add(BOX_EXTRACTS[dir.ordinal()]);
+                }
+            }
+        }
+        return boxes;
+    }
+
+    @Override
+    public MovingObjectPosition collisionRayTrace(World world, int x, int y, int z, Vec3 start, Vec3 end) {
+        Vec3 localStart = start.addVector(-x, -y, -z);
+        Vec3 localEnd = end.addVector(-x, -y, -z);
+
+        MovingObjectPosition closest = null;
+        double closestDist = Double.MAX_VALUE;
+        int closestSubHit = -1;
+
+        MovingObjectPosition coreHit = BOX_CORE.calculateIntercept(localStart, localEnd);
+        if (coreHit != null) {
+            double d = coreHit.hitVec.squareDistanceTo(localStart);
+            if (d < closestDist) {
+                closestDist = d;
+                closest = coreHit;
+                closestSubHit = -1;
             }
         }
 
-        return selection.getValue();
-    }
-
-    private static final List<Triple<VoxelShape, BooleanProperty, Direction>> SHAPES = Arrays.asList(
-            new Triple<>(SHAPE_NORTH, NORTH, Direction.NORTH),
-            new Triple<>(SHAPE_SOUTH, SOUTH, Direction.SOUTH),
-            new Triple<>(SHAPE_WEST, WEST, Direction.WEST),
-            new Triple<>(SHAPE_EAST, EAST, Direction.EAST),
-            new Triple<>(SHAPE_UP, UP, Direction.UP),
-            new Triple<>(SHAPE_DOWN, DOWN, Direction.DOWN)
-    );
-
-    private static final List<Pair<VoxelShape, Direction>> EXTRACT_SHAPES = Arrays.asList(
-            new Pair<>(SHAPE_EXTRACT_NORTH, Direction.NORTH),
-            new Pair<>(SHAPE_EXTRACT_SOUTH, Direction.SOUTH),
-            new Pair<>(SHAPE_EXTRACT_WEST, Direction.WEST),
-            new Pair<>(SHAPE_EXTRACT_EAST, Direction.EAST),
-            new Pair<>(SHAPE_EXTRACT_UP, Direction.UP),
-            new Pair<>(SHAPE_EXTRACT_DOWN, Direction.DOWN)
-    );
-
-
-    public Pair<Direction, VoxelShape> getSelection(BlockState state, BlockGetter blockReader, BlockPos pos, Vec3 hitLocation) {
-        Direction direction = null;
-        VoxelShape selection = null;
-        double shortest = Double.MAX_VALUE;
-
-        Vec3 vec3 = hitLocation.subtract(pos.getX(), pos.getY(), pos.getZ());
-        double d = checkShape(state, vec3, SHAPE_CORE, null);
-        if (d < shortest) {
-            shortest = d;
-        }
-
-        if (!(blockReader instanceof LevelAccessor)) {
-            return new Pair<>(direction, selection);
-        }
-
-        PipeTileEntity pipe = getTileEntity((LevelAccessor) blockReader, pos);
-
-        for (int i = 0; i < Direction.values().length; i++) {
-            Pair<VoxelShape, Direction> extract = EXTRACT_SHAPES.get(i);
-            Triple<VoxelShape, BooleanProperty, Direction> shape = SHAPES.get(i);
-            if (pipe != null && pipe.isExtracting(extract.getValue())) {
-                d = checkShape(vec3, extract.getKey(), pipe, extract.getValue());
-                if (d < shortest) {
-                    shortest = d;
-                    direction = extract.getValue();
-                    selection = extract.getKey();
+        PipeTileEntity pipe = getTileEntity(world, x, y, z);
+        for (ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {
+            if (!isConnected(world, x, y, z, dir)) {
+                continue;
+            }
+            int ord = dir.ordinal();
+            MovingObjectPosition armHit = BOX_ARMS[ord].calculateIntercept(localStart, localEnd);
+            if (armHit != null) {
+                double d = armHit.hitVec.squareDistanceTo(localStart);
+                if (d < closestDist) {
+                    closestDist = d;
+                    closest = armHit;
+                    closestSubHit = ord;
                 }
-            } else {
-                d = checkShape(state, vec3, shape.getValue1(), shape.getValue2());
-                if (d < shortest) {
-                    shortest = d;
-                    direction = shape.getValue3();
-                    selection = shape.getValue1();
+            }
+            if (pipe != null && pipe.isExtracting(dir)) {
+                MovingObjectPosition extHit = BOX_EXTRACTS[ord].calculateIntercept(localStart, localEnd);
+                if (extHit != null) {
+                    double d = extHit.hitVec.squareDistanceTo(localStart);
+                    if (d < closestDist) {
+                        closestDist = d;
+                        closest = extHit;
+                        closestSubHit = ord;
+                    }
                 }
             }
         }
-        return new Pair<>(direction, selection);
-    }
 
-    private double checkShape(BlockState state, Vec3 hit, VoxelShape shape, BooleanProperty direction) {
-        if (direction != null && !state.getValue(direction)) {
-            return Double.MAX_VALUE;
+        if (closest == null) {
+            return null;
         }
-        return shape.closestPointTo(hit).map(vec3 -> vec3.distanceToSqr(hit)).orElse(Double.MAX_VALUE);
-    }
-
-    private double checkShape(Vec3 hit, VoxelShape shape, @Nullable PipeTileEntity pipe, Direction side) {
-        if (pipe != null && !pipe.isExtracting(side)) {
-            return Double.MAX_VALUE;
-        }
-        return shape.closestPointTo(hit).map(vec3 -> vec3.distanceToSqr(hit)).orElse(Double.MAX_VALUE);
-    }
-
-    @Override
-    public VoxelShape getVisualShape(BlockState state, BlockGetter reader, BlockPos pos, CollisionContext context) {
-        return getShape(reader, pos, state, false);
-    }
-
-    @Override
-    public VoxelShape getCollisionShape(BlockState state, BlockGetter worldIn, BlockPos pos, CollisionContext context) {
-        return getShape(worldIn, pos, state, false);
-    }
-
-    @Override
-    public VoxelShape getBlockSupportShape(BlockState state, BlockGetter reader, BlockPos pos) {
-        return getShape(reader, pos, state, false);
-    }
-
-    @Override
-    public VoxelShape getInteractionShape(BlockState state, BlockGetter worldIn, BlockPos pos) {
-        return getShape(worldIn, pos, state, false);
-    }
-
-    @Override
-    public FluidState getFluidState(BlockState state) {
-        return state.getValue(WATERLOGGED) ? Fluids.WATER.getSource(false) : super.getFluidState(state);
-    }
-
-    @Override
-    public RenderShape getRenderShape(BlockState state) {
-        return RenderShape.MODEL;
+        MovingObjectPosition result = new MovingObjectPosition(
+            x,
+            y,
+            z,
+            closest.sideHit,
+            closest.hitVec.addVector(x, y, z));
+        result.subHit = closestSubHit;
+        return result;
     }
 
     @Nullable
-    @Override
-    public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
-        if (state.getValue(HAS_DATA)) {
-            return createTileEntity(pos, state);
-        } else {
-            return null;
+    public ForgeDirection getSelectionSide(IBlockAccess world, int x, int y, int z, double localX, double localY,
+        double localZ) {
+        ForgeDirection selected = null;
+        double shortest = distanceSqToBox(BOX_CORE, localX, localY, localZ);
+
+        PipeTileEntity pipe = getTileEntity(world, x, y, z);
+        for (ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {
+            if (!isConnected(world, x, y, z, dir)) {
+                continue;
+            }
+            int ord = dir.ordinal();
+            double d = distanceSqToBox(BOX_ARMS[ord], localX, localY, localZ);
+            if (d < shortest) {
+                shortest = d;
+                selected = dir;
+            }
+            if (pipe != null && pipe.isExtracting(dir)) {
+                double de = distanceSqToBox(BOX_EXTRACTS[ord], localX, localY, localZ);
+                if (de < shortest) {
+                    shortest = de;
+                    selected = dir;
+                }
+            }
         }
+        return selected;
     }
 
-    abstract BlockEntity createTileEntity(BlockPos pos, BlockState state);
+    @Nullable
+    public ForgeDirection getSelectionSideFromHit(IBlockAccess world, int x, int y, int z,
+        @Nullable MovingObjectPosition hit) {
+        if (hit == null || hit.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) {
+            return null;
+        }
+        if (hit.subHit >= 0 && hit.subHit < 6) {
+            return ForgeDirection.getOrientation(hit.subHit);
+        }
+        if (hit.hitVec != null) {
+            return getSelectionSide(
+                world,
+                x,
+                y,
+                z,
+                hit.hitVec.xCoord - x,
+                hit.hitVec.yCoord - y,
+                hit.hitVec.zCoord - z);
+        }
+        return null;
+    }
 
+    private static double distanceSqToBox(AxisAlignedBB box, double x, double y, double z) {
+        double dx = clampDistance(x, box.minX, box.maxX);
+        double dy = clampDistance(y, box.minY, box.maxY);
+        double dz = clampDistance(z, box.minZ, box.maxZ);
+        return dx * dx + dy * dy + dz * dz;
+    }
+
+    private static double clampDistance(double val, double min, double max) {
+        if (val < min) {
+            return min - val;
+        }
+        if (val > max) {
+            return val - max;
+        }
+        return 0.0D;
+    }
 }

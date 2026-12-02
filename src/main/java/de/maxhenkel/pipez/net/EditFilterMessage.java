@@ -1,73 +1,63 @@
 package de.maxhenkel.pipez.net;
 
-import de.maxhenkel.corelib.net.Message;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.nbt.NBTTagCompound;
+
+import cpw.mods.fml.common.network.ByteBufUtils;
+import cpw.mods.fml.common.network.simpleimpl.IMessage;
+import cpw.mods.fml.common.network.simpleimpl.IMessageHandler;
+import cpw.mods.fml.common.network.simpleimpl.MessageContext;
 import de.maxhenkel.pipez.Filter;
-import de.maxhenkel.pipez.PipezMod;
+import de.maxhenkel.pipez.blocks.tileentity.types.PipeType;
 import de.maxhenkel.pipez.gui.ExtractContainer;
-import de.maxhenkel.pipez.gui.FilterContainer;
-import de.maxhenkel.pipez.gui.containerfactory.FilterContainerProvider;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.network.protocol.PacketFlow;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.Identifier;
-import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.neoforge.network.handling.IPayloadContext;
+import de.maxhenkel.pipez.gui.PipezGuiHandler;
+import io.netty.buffer.ByteBuf;
 
-public class EditFilterMessage implements Message<EditFilterMessage> {
+public class EditFilterMessage implements IMessage {
 
-    public static final CustomPacketPayload.Type<EditFilterMessage> TYPE = new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(PipezMod.MODID, "edit_filter_message"));
-
-    private Filter filter;
-    private CompoundTag filterTag;
+    private NBTTagCompound filterTag;
     private int index;
 
-    public EditFilterMessage() {
+    public EditFilterMessage() {}
 
-    }
-
-    public EditFilterMessage(Filter filter, int index) {
-        this.filter = filter;
+    public EditFilterMessage(Filter<?, ?> filter, int index) {
+        this.filterTag = filter.writeToNBT();
         this.index = index;
     }
 
     @Override
-    public PacketFlow getExecutingSide() {
-        return PacketFlow.SERVERBOUND;
+    public void fromBytes(ByteBuf buf) {
+        this.filterTag = ByteBufUtils.readTag(buf);
+        this.index = buf.readInt();
     }
 
     @Override
-    public void executeServerSide(IPayloadContext context) {
-        if (!(context.player() instanceof ServerPlayer sender)) {
-            return;
+    public void toBytes(ByteBuf buf) {
+        ByteBufUtils.writeTag(buf, filterTag);
+        buf.writeInt(index);
+    }
+
+    public static class Handler implements IMessageHandler<EditFilterMessage, IMessage> {
+
+        @Override
+        public IMessage onMessage(EditFilterMessage message, MessageContext ctx) {
+            EntityPlayerMP player = ctx.getServerHandler().playerEntity;
+            if (!(player.openContainer instanceof ExtractContainer)) {
+                return null;
+            }
+            ExtractContainer container = (ExtractContainer) player.openContainer;
+            PipeType<?>[] types = container.getPipe()
+                .getPipeTypes();
+            if (message.index < 0 || message.index >= types.length) {
+                return null;
+            }
+            Filter<?, ?> filter = types[message.index].createFilter();
+            if (filter == null || message.filterTag == null) {
+                return null;
+            }
+            filter.readFromNBT(message.filterTag);
+            PipezGuiHandler.openFilterGui(player, container.getPipe(), container.getSide(), message.index, filter);
+            return null;
         }
-        if (!(sender.containerMenu instanceof ExtractContainer extractContainer)) {
-            return;
-        }
-        filter = extractContainer.getPipe().getPipeTypes()[index].createFilter();
-        if (filter == null) {
-            return;
-        }
-        filter = filter.fromNbt(filterTag);
-        FilterContainerProvider.openGui(sender, extractContainer.getPipe(), extractContainer.getSide(), filter, index, (id, playerInventory, playerEntity) -> new FilterContainer(id, playerInventory, extractContainer.getPipe(), extractContainer.getSide(), index, filter));
     }
-
-    @Override
-    public EditFilterMessage fromBytes(RegistryFriendlyByteBuf packetBuffer) {
-        filterTag = packetBuffer.readNbt();
-        index = packetBuffer.readInt();
-        return this;
-    }
-
-    @Override
-    public void toBytes(RegistryFriendlyByteBuf packetBuffer) {
-        packetBuffer.writeNbt(filter.toNbt());
-        packetBuffer.writeInt(index);
-    }
-
-    @Override
-    public Type<EditFilterMessage> type() {
-        return TYPE;
-    }
-
 }

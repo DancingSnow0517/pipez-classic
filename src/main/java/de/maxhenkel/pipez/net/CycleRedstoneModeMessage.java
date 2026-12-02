@@ -1,60 +1,55 @@
 package de.maxhenkel.pipez.net;
 
-import de.maxhenkel.corelib.net.Message;
-import de.maxhenkel.pipez.PipezMod;
+import net.minecraft.entity.player.EntityPlayerMP;
+
+import cpw.mods.fml.common.network.simpleimpl.IMessage;
+import cpw.mods.fml.common.network.simpleimpl.IMessageHandler;
+import cpw.mods.fml.common.network.simpleimpl.MessageContext;
 import de.maxhenkel.pipez.blocks.tileentity.types.PipeType;
 import de.maxhenkel.pipez.gui.ExtractContainer;
-import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.network.protocol.PacketFlow;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.Identifier;
-import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.neoforge.network.handling.IPayloadContext;
+import io.netty.buffer.ByteBuf;
 
-public class CycleRedstoneModeMessage implements Message<CycleRedstoneModeMessage> {
-
-    public static final CustomPacketPayload.Type<CycleRedstoneModeMessage> TYPE = new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(PipezMod.MODID, "cycle_redstone_mode"));
+public class CycleRedstoneModeMessage implements IMessage {
 
     private int index;
 
-    public CycleRedstoneModeMessage() {
-
-    }
+    public CycleRedstoneModeMessage() {}
 
     public CycleRedstoneModeMessage(int index) {
         this.index = index;
     }
 
     @Override
-    public PacketFlow getExecutingSide() {
-        return PacketFlow.SERVERBOUND;
+    public void fromBytes(ByteBuf buf) {
+        this.index = buf.readInt();
     }
 
     @Override
-    public void executeServerSide(IPayloadContext context) {
-        if (!(context.player() instanceof ServerPlayer sender)) {
-            return;
+    public void toBytes(ByteBuf buf) {
+        buf.writeInt(index);
+    }
+
+    public static class Handler implements IMessageHandler<CycleRedstoneModeMessage, IMessage> {
+
+        @Override
+        public IMessage onMessage(CycleRedstoneModeMessage message, MessageContext ctx) {
+            EntityPlayerMP player = ctx.getServerHandler().playerEntity;
+            if (player.openContainer instanceof ExtractContainer) {
+                ExtractContainer container = (ExtractContainer) player.openContainer;
+                PipeType<?>[] types = container.getPipe()
+                    .getPipeTypes();
+                if (message.index >= 0 && message.index < types.length) {
+                    PipeType<?> pipeType = types[message.index];
+                    container.getPipe()
+                        .setRedstoneMode(
+                            container.getSide(),
+                            pipeType,
+                            container.getPipe()
+                                .getRedstoneMode(container.getSide(), pipeType)
+                                .cycle());
+                }
+            }
+            return null;
         }
-        if (sender.containerMenu instanceof ExtractContainer extractContainer) {
-            PipeType<?, ?> pipeType = extractContainer.getPipe().getPipeTypes()[index];
-            extractContainer.getPipe().setRedstoneMode(extractContainer.getSide(), pipeType, extractContainer.getPipe().getRedstoneMode(extractContainer.getSide(), pipeType).cycle());
-        }
     }
-
-    @Override
-    public CycleRedstoneModeMessage fromBytes(RegistryFriendlyByteBuf packetBuffer) {
-        this.index = packetBuffer.readInt();
-        return this;
-    }
-
-    @Override
-    public void toBytes(RegistryFriendlyByteBuf packetBuffer) {
-        packetBuffer.writeInt(index);
-    }
-
-    @Override
-    public Type<CycleRedstoneModeMessage> type() {
-        return TYPE;
-    }
-
 }

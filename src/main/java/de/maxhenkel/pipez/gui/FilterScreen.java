@@ -1,408 +1,551 @@
 package de.maxhenkel.pipez.gui;
 
-import com.mojang.brigadier.exceptions.CommandSyntaxException;
-import de.maxhenkel.corelib.FontColorUtils;
-import de.maxhenkel.corelib.helpers.AbstractStack;
-import de.maxhenkel.corelib.inventory.ScreenBase;
-import de.maxhenkel.corelib.tag.SingleElementTag;
-import de.maxhenkel.corelib.tag.Tag;
-import de.maxhenkel.corelib.tag.TagUtils;
-import de.maxhenkel.pipez.*;
-import de.maxhenkel.pipez.items.FilterDestinationToolItem;
-import de.maxhenkel.pipez.net.OpenExtractMessage;
-import de.maxhenkel.pipez.net.UpdateFilterMessage;
-import de.maxhenkel.pipez.utils.NbtUtils;
-import mekanism.api.chemical.ChemicalStack;
-import net.minecraft.ChatFormatting;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.input.KeyEvent;
-import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.TagParser;
-import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.network.chat.TextColor;
-import net.minecraft.resources.Identifier;
-import net.minecraft.world.entity.player.Inventory;
-import net.minecraft.world.inventory.Slot;
-import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.client.network.ClientPacketDistributor;
-import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.transfer.fluid.FluidUtil;
-
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
-public class FilterScreen extends ScreenBase<FilterContainer> {
+import net.minecraft.client.gui.GuiButton;
+import net.minecraft.client.gui.GuiTextField;
+import net.minecraft.client.gui.inventory.GuiContainer;
+import net.minecraft.inventory.Slot;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.JsonToNBT;
+import net.minecraft.nbt.NBTBase;
+import net.minecraft.nbt.NBTException;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.EnumChatFormatting;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.StatCollector;
+import net.minecraftforge.fluids.FluidStack;
 
-    public static final Identifier BACKGROUND = Identifier.fromNamespaceAndPath(PipezMod.MODID, "textures/gui/container/filter.png");
+import org.lwjgl.input.Keyboard;
+import org.lwjgl.opengl.GL11;
 
-    private static final int SLOT_COLOR = -2130706433;
+import cpw.mods.fml.relauncher.Side;
+import cpw.mods.fml.relauncher.SideOnly;
+import de.maxhenkel.pipez.DirectionalPosition;
+import de.maxhenkel.pipez.Filter;
+import de.maxhenkel.pipez.FluidFilter;
+import de.maxhenkel.pipez.ItemFilter;
+import de.maxhenkel.pipez.PipezMod;
+import de.maxhenkel.pipez.items.FilterDestinationToolItem;
+import de.maxhenkel.pipez.net.ModNetwork;
+import de.maxhenkel.pipez.net.OpenExtractMessage;
+import de.maxhenkel.pipez.net.UpdateFilterMessage;
+import de.maxhenkel.pipez.tag.ITag;
+import de.maxhenkel.pipez.tag.TagUtils;
+import de.maxhenkel.pipez.utils.DirectionUtils;
 
-    private EditBox item;
-    private EditBox nbt;
+@SideOnly(Side.CLIENT)
+public class FilterScreen extends GuiContainer {
+
+    public static final ResourceLocation BACKGROUND = new ResourceLocation(
+        PipezMod.MODID,
+        "textures/gui/container/filter.png");
+
+    private static final int SLOT_HOVER_COLOR = 0x80FFFFFF;
+    private static final int COLOR_WHITE = 0xFFFFFF;
+    private static final int COLOR_ERROR = 0xAA0000;
+
+    private static final int BTN_EXACT_NBT = 0;
+    private static final int BTN_INVERT = 1;
+    private static final int BTN_CANCEL = 2;
+    private static final int BTN_SUBMIT = 3;
+
+    private final FilterContainer container;
+    private Filter<?, ?> filter;
+
+    private GuiTextField itemField;
+    private GuiTextField nbtField;
 
     private CycleIconButton nbtButton;
     private CycleIconButton invertButton;
+    private GuiButton cancelButton;
+    private GuiButton submitButton;
 
-    private Button submitButton;
-    private Button cancelButton;
-
+    private final List<HoverArea> hoverAreas = new ArrayList<>();
     private HoverArea itemHoverArea;
-    private HoverArea itemTextHoverArea;
-    private HoverArea nbtTextHoverArea;
-    private HoverArea exactNBTHoverArea;
-    private HoverArea invertHoverArea;
     private HoverArea destinationHoverArea;
-    private HoverArea destinationTextHoverArea;
 
-    private Filter<?, ?> filter;
+    public FilterScreen(FilterContainer container) {
+        super(container);
+        this.container = container;
+        this.filter = container.getFilter();
+        this.xSize = 176;
+        this.ySize = 222;
+    }
 
-    public FilterScreen(FilterContainer container, Inventory playerInventory, Component title) {
-        super(BACKGROUND, container, playerInventory, title, 176, 222);
+    public FilterContainer getFilterContainer() {
+        return container;
+    }
 
-        filter = getMenu().getFilter();
+    public void applySyncedFilter(Filter<?, ?> syncedFilter) {
+        this.filter = syncedFilter;
+        this.container.setFilter(syncedFilter);
+        populateFieldsFromFilter();
     }
 
     @Override
-    protected void init() {
-        super.init();
+    @SuppressWarnings("unchecked")
+    public void initGui() {
+        super.initGui();
+        Keyboard.enableRepeatEvents(true);
+        buttonList.clear();
         hoverAreas.clear();
-        clearWidgets();
 
-        List<CycleIconButton.Icon> nbtIcons = Arrays.asList(new CycleIconButton.Icon(BACKGROUND, 176, 16), new CycleIconButton.Icon(BACKGROUND, 192, 16));
-        nbtButton = new CycleIconButton(leftPos + 125, topPos + 81, nbtIcons, () -> filter.isExactMetadata() ? 1 : 0, button -> {
-            filter.setExactMetadata(!filter.isExactMetadata());
-        });
-        addRenderableWidget(nbtButton);
-        List<CycleIconButton.Icon> invertIcons = Arrays.asList(new CycleIconButton.Icon(BACKGROUND, 176, 32), new CycleIconButton.Icon(BACKGROUND, 192, 32));
-        invertButton = new CycleIconButton(leftPos + 149, topPos + 81, invertIcons, () -> filter.isInvert() ? 1 : 0, button -> {
-            filter.setInvert(!filter.isInvert());
-        });
-        addRenderableWidget(invertButton);
+        List<CycleIconButton.Icon> nbtIcons = Arrays
+            .asList(new CycleIconButton.Icon(BACKGROUND, 176, 16), new CycleIconButton.Icon(BACKGROUND, 192, 16));
+        nbtButton = new CycleIconButton(
+            BTN_EXACT_NBT,
+            guiLeft + 125,
+            guiTop + 81,
+            nbtIcons,
+            () -> filter != null && filter.isExactMetadata() ? 1 : 0);
 
-        cancelButton = Button.builder(Component.translatable("message.pipez.filter.cancel"), button -> {
-            ClientPacketDistributor.sendToServer(new OpenExtractMessage(getMenu().getIndex()));
-        }).bounds(leftPos + 25, topPos + 105, 60, 20).build();
-        addRenderableWidget(cancelButton);
+        List<CycleIconButton.Icon> invertIcons = Arrays
+            .asList(new CycleIconButton.Icon(BACKGROUND, 176, 32), new CycleIconButton.Icon(BACKGROUND, 192, 32));
+        invertButton = new CycleIconButton(
+            BTN_INVERT,
+            guiLeft + 149,
+            guiTop + 81,
+            invertIcons,
+            () -> filter != null && filter.isInvert() ? 1 : 0);
 
-        submitButton = Button.builder(Component.translatable("message.pipez.filter.submit"), button -> {
-            ClientPacketDistributor.sendToServer(new UpdateFilterMessage(filter, menu.getIndex()));
-        }).bounds(leftPos + 91, topPos + 105, 60, 20).build();
-        addRenderableWidget(submitButton);
+        cancelButton = new GuiButton(
+            BTN_CANCEL,
+            guiLeft + 25,
+            guiTop + 105,
+            60,
+            20,
+            StatCollector.translateToLocal("message.pipez.filter.cancel"));
+        submitButton = new GuiButton(
+            BTN_SUBMIT,
+            guiLeft + 91,
+            guiTop + 105,
+            60,
+            20,
+            StatCollector.translateToLocal("message.pipez.filter.submit"));
 
-        item = new ItemEditBox(font, leftPos + 29, topPos + 17, 140, 18, Component.empty());
-        item.setTextColor(FontColorUtils.WHITE);
-        item.setBordered(true);
-        item.setMaxLength(Integer.MAX_VALUE);
-        if (filter.getTag() != null) {
-            if (filter.getTag() instanceof SingleElementTag) {
-                item.setValue(filter.getTag().getName().toString());
-            } else {
-                item.setValue("#" + filter.getTag().getName().toString());
-            }
-        }
-        item.setResponder(this::onItemTextChanged);
-        addRenderableWidget(item);
+        buttonList.add(nbtButton);
+        buttonList.add(invertButton);
+        buttonList.add(cancelButton);
+        buttonList.add(submitButton);
 
-        nbt = new EditBox(font, leftPos + 7, topPos + 49, 162, 18, Component.empty());
-        nbt.setTextColor(FontColorUtils.WHITE);
-        nbt.setBordered(true);
-        nbt.setMaxLength(Integer.MAX_VALUE);
-        nbt.setValue(filter.getMetadata() != null ? filter.getMetadata().toString() : "");
-        nbt.setResponder(this::onNbtTextChanged);
-        nbt.visible = hasNBT();
+        itemField = new GuiTextField(fontRendererObj, guiLeft + 29, guiTop + 17, 140, 18);
+        itemField.setTextColor(COLOR_WHITE);
+        itemField.setEnableBackgroundDrawing(true);
+        itemField.setMaxStringLength(256);
 
-        addRenderableWidget(nbt);
+        nbtField = new GuiTextField(fontRendererObj, guiLeft + 7, guiTop + 49, 162, 18);
+        nbtField.setTextColor(COLOR_WHITE);
+        nbtField.setEnableBackgroundDrawing(true);
+        nbtField.setMaxStringLength(32767);
+        nbtField.setVisible(hasNBT());
 
-        nbtButton.active = filter.getMetadata() != null;
+        populateFieldsFromFilter();
 
         itemHoverArea = new HoverArea(8, 18, 16, 16, () -> {
-            List<Component> tooltip = new ArrayList<>();
-
-            AbstractStack<?> stack = FilterList.getStack(filter);
-            if (stack != null) {
-                tooltip = stack.getTooltip();
-                if (filter.getTag() != null && !(filter.getTag() instanceof SingleElementTag)) {
-                    tooltip.add(Component.translatable("tooltip.pipez.filter.accepts_tag", Component.literal(filter.getTag().getName().toString()).withStyle(ChatFormatting.BLUE)).withStyle(ChatFormatting.GRAY));
-                }
+            List<String> tip = FilterList.getFilterTooltip(mc, filter);
+            if (!tip.isEmpty() && filter.getTag() != null
+                && !filter.getTag()
+                    .isSingle()) {
+                tip.add(
+                    EnumChatFormatting.GRAY + StatCollector.translateToLocalFormatted(
+                        "tooltip.pipez.filter.accepts_tag",
+                        EnumChatFormatting.BLUE + filter.getTag()
+                            .getName()));
             }
-            return tooltip;
+            return tip;
         });
         hoverAreas.add(itemHoverArea);
-        itemTextHoverArea = new HoverArea(29, 17, 140, 18, () -> {
-            List<Component> tooltip = new ArrayList<>();
-            tooltip.add(Component.translatable("tooltip.pipez.filter.item_tag.description"));
-            return tooltip;
-        });
-        hoverAreas.add(itemTextHoverArea);
-        nbtTextHoverArea = new HoverArea(7, 49, 162, 18, () -> {
-            List<Component> tooltip = new ArrayList<>();
-            if (hasNBT()) {
-                tooltip.add(Component.translatable("tooltip.pipez.filter.nbt_string.description"));
-            } else {
-                tooltip.add(Component.translatable("tooltip.pipez.filter.nbt_string.no_nbt"));
-            }
-            return tooltip;
-        });
-        hoverAreas.add(nbtTextHoverArea);
-        exactNBTHoverArea = new HoverArea(126, 82, 20, 20, () -> {
-            List<Component> tooltip = new ArrayList<>();
-            if (filter.isExactMetadata()) {
-                tooltip.add(Component.translatable("tooltip.pipez.filter.nbt.exact"));
-            } else {
-                tooltip.add(Component.translatable("tooltip.pipez.filter.nbt.not_exact"));
-            }
-            return tooltip;
-        });
-        hoverAreas.add(exactNBTHoverArea);
-        invertHoverArea = new HoverArea(150, 82, 20, 20, () -> {
-            List<Component> tooltip = new ArrayList<>();
-            if (filter.isInvert()) {
-                tooltip.add(Component.translatable("tooltip.pipez.filter.inverted"));
-            } else {
-                tooltip.add(Component.translatable("tooltip.pipez.filter.not_inverted"));
-            }
-            return tooltip;
-        });
-        hoverAreas.add(invertHoverArea);
+
+        hoverAreas.add(
+            new HoverArea(
+                29,
+                17,
+                140,
+                18,
+                () -> Collections
+                    .singletonList(StatCollector.translateToLocal("tooltip.pipez.filter.item_tag.description"))));
+
+        hoverAreas.add(
+            new HoverArea(
+                7,
+                49,
+                162,
+                18,
+                () -> Collections.singletonList(
+                    StatCollector.translateToLocal(
+                        hasNBT() ? "tooltip.pipez.filter.nbt_string.description"
+                            : "tooltip.pipez.filter.nbt_string.no_nbt"))));
+
+        hoverAreas.add(
+            new HoverArea(
+                125,
+                81,
+                20,
+                20,
+                () -> Collections.singletonList(
+                    StatCollector.translateToLocal(
+                        filter != null && filter.isExactMetadata() ? "tooltip.pipez.filter.nbt.exact"
+                            : "tooltip.pipez.filter.nbt.not_exact"))));
+
+        hoverAreas.add(
+            new HoverArea(
+                149,
+                81,
+                20,
+                20,
+                () -> Collections.singletonList(
+                    StatCollector.translateToLocal(
+                        filter != null && filter.isInvert() ? "tooltip.pipez.filter.inverted"
+                            : "tooltip.pipez.filter.not_inverted"))));
+
         destinationHoverArea = new HoverArea(8, 83, 16, 16, () -> {
-            List<Component> tooltip = new ArrayList<>();
-            tooltip.add(Component.translatable("tooltip.pipez.filter.destination.description"));
-            if (filter.getDestination() != null) {
-                tooltip.add(Component.translatable("tooltip.pipez.filter.destination.click_to_remove").withStyle(ChatFormatting.GRAY));
+            List<String> tip = new ArrayList<>();
+            tip.add(StatCollector.translateToLocal("tooltip.pipez.filter.destination.description"));
+            if (filter != null && filter.getDestination() != null) {
+                tip.add(
+                    EnumChatFormatting.GRAY
+                        + StatCollector.translateToLocal("tooltip.pipez.filter.destination.click_to_remove"));
             }
-            return tooltip;
+            return tip;
         });
         hoverAreas.add(destinationHoverArea);
 
-        destinationTextHoverArea = new HoverArea(25, 82, 96, 18, () -> {
-            List<Component> tooltip = new ArrayList<>();
-            if (filter.getDestination() != null) {
-                DirectionalPosition dst = filter.getDestination();
-                tooltip.add(Component.translatable("tooltip.pipez.filter_destination_tool.destination", number(dst.getPos().getX()), number(dst.getPos().getY()), number(dst.getPos().getZ()), Component.translatable("message.pipez.direction." + dst.getDirection().getName()).withStyle(ChatFormatting.DARK_GREEN)));
+        hoverAreas.add(new HoverArea(25, 82, 96, 18, () -> {
+            if (filter == null || filter.getDestination() == null) {
+                return Collections.emptyList();
             }
-            return tooltip;
-        });
-        hoverAreas.add(destinationTextHoverArea);
+            DirectionalPosition dst = filter.getDestination();
+            String dirName = StatCollector
+                .translateToLocal("message.pipez.direction." + DirectionUtils.getDirectionName(dst.getDirection()));
+            return Collections.singletonList(
+                StatCollector.translateToLocalFormatted(
+                    "tooltip.pipez.filter_destination_tool.destination",
+                    EnumChatFormatting.DARK_GREEN + String.valueOf(
+                        dst.getPos()
+                            .getX())
+                        + EnumChatFormatting.RESET,
+                    EnumChatFormatting.DARK_GREEN + String.valueOf(
+                        dst.getPos()
+                            .getY())
+                        + EnumChatFormatting.RESET,
+                    EnumChatFormatting.DARK_GREEN + String.valueOf(
+                        dst.getPos()
+                            .getZ())
+                        + EnumChatFormatting.RESET,
+                    EnumChatFormatting.DARK_GREEN + dirName));
+        }));
     }
 
-    private boolean hasNBT() {
-        return !(filter instanceof GasFilter);
+    private void populateFieldsFromFilter() {
+        if (itemField == null || nbtField == null || filter == null) {
+            return;
+        }
+        if (filter.getTag() != null) {
+            if (filter.getTag()
+                .isSingle()) {
+                itemField.setText(
+                    filter.getTag()
+                        .getName());
+            } else {
+                itemField.setText(
+                    "#" + filter.getTag()
+                        .getName());
+            }
+        } else {
+            itemField.setText("");
+        }
+        itemField.setTextColor(COLOR_WHITE);
+        nbtField.setText(
+            filter.getMetadata() != null ? filter.getMetadata()
+                .toString() : "");
+        nbtField.setTextColor(COLOR_WHITE);
+        nbtField.setVisible(hasNBT());
+        nbtButton.enabled = filter.getMetadata() != null;
     }
 
     @Override
-    protected void containerTick() {
-        super.containerTick();
-        submitButton.active = filter.getTag() != null || filter.getMetadata() != null;
+    public void onGuiClosed() {
+        super.onGuiClosed();
+        Keyboard.enableRepeatEvents(false);
     }
 
-    public void onItemTextChanged(String text) {
-        if (text.trim().isEmpty()) {
-            nbt.setTextColor(FontColorUtils.WHITE);
+    private boolean hasNBT() {
+        return true;
+    }
+
+    @Override
+    public void updateScreen() {
+        super.updateScreen();
+        if (itemField != null) {
+            itemField.updateCursorCounter();
+        }
+        if (nbtField != null) {
+            nbtField.updateCursorCounter();
+        }
+        if (submitButton != null && filter != null) {
+            submitButton.enabled = filter.getTag() != null || filter.getMetadata() != null;
+        }
+    }
+
+    @Override
+    protected void actionPerformed(GuiButton button) {
+        if (!button.enabled || filter == null) {
             return;
         }
-
-        if (filter instanceof ItemFilter) {
-            Tag tag = TagUtils.getItem(text, true);
-            filter.setTag(tag);
-            if (filter.getTag() == null) {
-                item.setTextColor(FontColorUtils.getFontColor(TextColor.DARK_RED));
-            } else {
-                item.setTextColor(FontColorUtils.WHITE);
-            }
-        } else if (filter instanceof FluidFilter) {
-            Tag tag = TagUtils.getFluid(text, true);
-            filter.setTag(tag);
-            if (filter.getTag() == null) {
-                item.setTextColor(FontColorUtils.getFontColor(TextColor.DARK_RED));
-            } else {
-                item.setTextColor(FontColorUtils.WHITE);
-            }
-        } else if (filter instanceof GasFilter) {
-            // TODO Re-add once mekanism is updated
-            //filter.setTag((Tag) GasUtils.getGas(text, true));
-            if (filter.getTag() == null) {
-                item.setTextColor(FontColorUtils.getFontColor(TextColor.DARK_RED));
-            } else {
-                item.setTextColor(FontColorUtils.WHITE);
-            }
+        switch (button.id) {
+            case BTN_EXACT_NBT:
+                filter.setExactMetadata(!filter.isExactMetadata());
+                break;
+            case BTN_INVERT:
+                filter.setInvert(!filter.isInvert());
+                break;
+            case BTN_CANCEL:
+                ModNetwork.INSTANCE.sendToServer(new OpenExtractMessage(container.getIndex()));
+                break;
+            case BTN_SUBMIT:
+                ModNetwork.INSTANCE.sendToServer(new UpdateFilterMessage(filter, container.getIndex()));
+                break;
+            default:
+                break;
         }
     }
 
-    public void onNbtTextChanged(String text) {
-        if (text.trim().isEmpty()) {
-            nbt.setTextColor(FontColorUtils.WHITE);
-            nbtButton.active = false;
+    private void onItemTextChanged(String text) {
+        if (filter == null) {
+            return;
+        }
+        if (text.trim()
+            .isEmpty()) {
+            filter.setTag(null);
+            itemField.setTextColor(COLOR_WHITE);
+            return;
+        }
+        if (filter instanceof ItemFilter) {
+            ITag<ItemStack> tag = TagUtils.parseItem(text, true);
+            ((ItemFilter) filter).setTag(tag);
+            itemField.setTextColor(tag == null ? COLOR_ERROR : COLOR_WHITE);
+        } else if (filter instanceof FluidFilter) {
+            ITag<net.minecraftforge.fluids.Fluid> tag = TagUtils.parseFluid(text, true);
+            ((FluidFilter) filter).setTag(tag);
+            itemField.setTextColor(tag == null ? COLOR_ERROR : COLOR_WHITE);
+        }
+    }
+
+    private void onNbtTextChanged(String text) {
+        if (filter == null) {
+            return;
+        }
+        if (text.trim()
+            .isEmpty()) {
+            nbtField.setTextColor(COLOR_WHITE);
+            nbtButton.enabled = false;
             filter.setExactMetadata(false);
             filter.setMetadata(null);
             return;
         }
-        nbtButton.active = true;
+        nbtButton.enabled = true;
         try {
-            filter.setMetadata(TagParser.parseCompoundFully(text));
-            nbt.setTextColor(FontColorUtils.WHITE);
-        } catch (CommandSyntaxException e) {
-            nbt.setTextColor(FontColorUtils.getFontColor(TextColor.DARK_RED));
+            NBTBase parsed = JsonToNBT.func_150315_a(text);
+            if (parsed instanceof NBTTagCompound) {
+                filter.setMetadata((NBTTagCompound) parsed);
+                nbtField.setTextColor(COLOR_WHITE);
+            } else {
+                filter.setMetadata(null);
+                nbtField.setTextColor(COLOR_ERROR);
+            }
+        } catch (NBTException e) {
             filter.setMetadata(null);
+            nbtField.setTextColor(COLOR_ERROR);
         }
     }
 
     public void onInsertStack(ItemStack stack) {
-        if (stack == null || stack.isEmpty()) {
+        if (stack == null || filter == null) {
             return;
         }
-
         if (filter instanceof ItemFilter) {
-            item.setValue(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
-            nbt.setValue(NbtUtils.componentPatchToNbtOptional(stack.getComponentsPatch()).map(CompoundTag::toString).orElse(""));
-        } else if (filter instanceof FluidFilter) {
-            FluidStack fluidStack = FluidUtil.getFirstStackContained(stack);
-            if (!fluidStack.isEmpty()) {
-                onInsertStack(fluidStack);
+            ITag<ItemStack> tag = TagUtils.fromItemStack(stack);
+            if (tag != null) {
+                itemField.setText(tag.getName());
+                onItemTextChanged(tag.getName());
             }
-        } else if (filter instanceof GasFilter) {
-            // TODO Re-add once mekanism is updated
-            /*ChemicalStack gas = GasUtils.getGasContained(stack);
-            if (gas != null) {
-                onInsertStack(gas);
-            }*/
+            String nbtStr = stack.getTagCompound() != null ? stack.getTagCompound()
+                .toString() : "";
+            nbtField.setText(nbtStr);
+            onNbtTextChanged(nbtStr);
+        } else if (filter instanceof FluidFilter) {
+            FluidStack fluidStack = GuiRenderUtils.getFluidFromItemStack(stack);
+            if (fluidStack != null && fluidStack.getFluid() != null) {
+                String name = fluidStack.getFluid()
+                    .getName();
+                itemField.setText(name);
+                onItemTextChanged(name);
+                String nbtStr = fluidStack.tag != null ? fluidStack.tag.toString() : "";
+                nbtField.setText(nbtStr);
+                onNbtTextChanged(nbtStr);
+            }
         }
-    }
-
-    public void onInsertStack(FluidStack stack) {
-        if (stack == null || stack.isEmpty()) {
-            return;
-        }
-
-        if (filter instanceof FluidFilter) {
-            item.setValue(BuiltInRegistries.FLUID.getKey(stack.getFluid()).toString());
-            nbt.setValue(NbtUtils.componentPatchToNbtOptional(stack.getComponentsPatch()).map(CompoundTag::toString).orElse(""));
-        }
-    }
-
-    public void onInsertStack(ChemicalStack stack) {
-        if (stack == null || stack.isEmpty()) {
-            return;
-        }
-
-        // TODO Re-add once mekanism is updated
-        /*if (filter instanceof GasFilter) {
-            item.setValue(stack.getChemical().getRegistryName().toString());
-            nbt.setValue("");
-        }*/
     }
 
     public void onInsertDestination(ItemStack stack) {
+        if (filter == null) {
+            return;
+        }
         if (stack == null || !(stack.getItem() instanceof FilterDestinationToolItem)) {
             filter.setDestination(null);
             return;
         }
-        DirectionalPosition dst = FilterDestinationToolItem.getDestination(stack);
-        filter.setDestination(dst);
+        filter.setDestination(FilterDestinationToolItem.getDestination(stack));
     }
 
     @Override
-    protected void extractLabels(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY) {
-        super.extractLabels(guiGraphics, mouseX, mouseY);
-        guiGraphics.text(font, Component.translatable("message.pipez.filter.item_tag"), 8, 7, FONT_COLOR, false);
-        guiGraphics.text(font, Component.translatable("message.pipez.filter.nbt_string"), 8, 39, FONT_COLOR, false);
-        guiGraphics.text(font, Component.translatable("message.pipez.filter.destination"), 8, 71, FONT_COLOR, false);
-        guiGraphics.text(font, playerInventoryTitle.getVisualOrderText(), 8, imageHeight - 96 + 3, FONT_COLOR, false);
+    protected void drawGuiContainerForegroundLayer(int mouseX, int mouseY) {
+        fontRendererObj.drawString(StatCollector.translateToLocal("message.pipez.filter.item_tag"), 8, 7, 0x404040);
+        fontRendererObj.drawString(StatCollector.translateToLocal("message.pipez.filter.nbt_string"), 8, 39, 0x404040);
+        fontRendererObj.drawString(StatCollector.translateToLocal("message.pipez.filter.destination"), 8, 71, 0x404040);
+        fontRendererObj.drawString(StatCollector.translateToLocal("container.inventory"), 8, ySize - 96 + 3, 0x404040);
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTicks) {
-        super.extractBackground(guiGraphics, mouseX, mouseY, partialTicks);
+    protected void drawGuiContainerBackgroundLayer(float partialTicks, int mouseX, int mouseY) {
+        GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+        mc.getTextureManager()
+            .bindTexture(BACKGROUND);
+        drawTexturedModalRect(guiLeft, guiTop, 0, 0, xSize, ySize);
 
-        AbstractStack<?> stack = FilterList.getStack(filter);
-        if (stack != null) {
-            stack.render(guiGraphics, leftPos + 8, topPos + 18);
-        }
+        FilterList.renderFilterIcon(mc, filter, guiLeft + 8, guiTop + 18);
 
-        guiGraphics.pose().pushMatrix();
-        guiGraphics.pose().translate(leftPos + 31, topPos + 89);
-        guiGraphics.pose().scale(0.5F, 0.5F);
-        if (filter.getDestination() != null) {
+        GL11.glPushMatrix();
+        GL11.glTranslatef(guiLeft + 31, guiTop + 89, 0.0F);
+        GL11.glScalef(0.5F, 0.5F, 1.0F);
+        if (filter != null && filter.getDestination() != null) {
             DirectionalPosition dst = filter.getDestination();
-            guiGraphics.text(font, Component.translatable("message.pipez.filter_destination_tool.destination", number(dst.getPos().getX()), number(dst.getPos().getY()), number(dst.getPos().getZ()), Component.literal(String.valueOf(dst.getDirection().name().charAt(0))).withStyle(ChatFormatting.DARK_GREEN)), 0, 0, FontColorUtils.WHITE, false);
+            String dirInitial = String.valueOf(DirectionUtils.getDirectionInitial(dst.getDirection()));
+            String text = StatCollector.translateToLocalFormatted(
+                "message.pipez.filter_destination_tool.destination",
+                EnumChatFormatting.DARK_GREEN + String.valueOf(
+                    dst.getPos()
+                        .getX())
+                    + EnumChatFormatting.WHITE,
+                EnumChatFormatting.DARK_GREEN + String.valueOf(
+                    dst.getPos()
+                        .getY())
+                    + EnumChatFormatting.WHITE,
+                EnumChatFormatting.DARK_GREEN + String.valueOf(
+                    dst.getPos()
+                        .getZ())
+                    + EnumChatFormatting.WHITE,
+                EnumChatFormatting.DARK_GREEN + dirInitial);
+            fontRendererObj.drawString(text, 0, 0, COLOR_WHITE, false);
         } else {
-            guiGraphics.text(font, Component.translatable("message.pipez.filter_destination_tool.destination.any"), 0, 0, FontColorUtils.WHITE, false);
+            fontRendererObj.drawString(
+                StatCollector.translateToLocal("message.pipez.filter_destination_tool.destination.any"),
+                0,
+                0,
+                COLOR_WHITE,
+                false);
         }
-        guiGraphics.pose().popMatrix();
+        GL11.glPopMatrix();
 
-        if (itemHoverArea.isHovered(leftPos, topPos, mouseX, mouseY)) {
-            drawHoverSlot(guiGraphics, leftPos + 8, topPos + 18);
+        itemField.drawTextBox();
+        if (hasNBT()) {
+            nbtField.drawTextBox();
         }
-        if (destinationHoverArea.isHovered(leftPos, topPos, mouseX, mouseY)) {
-            drawHoverSlot(guiGraphics, leftPos + 8, topPos + 83);
+
+        if (itemHoverArea.isHovered(guiLeft, guiTop, mouseX, mouseY)) {
+            drawGradientRect(guiLeft + 8, guiTop + 18, guiLeft + 24, guiTop + 34, SLOT_HOVER_COLOR, SLOT_HOVER_COLOR);
+        }
+        if (destinationHoverArea.isHovered(guiLeft, guiTop, mouseX, mouseY)) {
+            drawGradientRect(guiLeft + 8, guiTop + 83, guiLeft + 24, guiTop + 99, SLOT_HOVER_COLOR, SLOT_HOVER_COLOR);
         }
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor guiGraphics, int x, int y, float partialTicks) {
-        super.extractRenderState(guiGraphics, x, y, partialTicks);
-        extractHoverAreas(guiGraphics, x, y);
-    }
-
-    private MutableComponent number(int num) {
-        return Component.literal(String.valueOf(num)).withStyle(ChatFormatting.DARK_GREEN);
-    }
-
-    private void drawHoverSlot(GuiGraphicsExtractor guiGraphics, int posX, int posY) {
-        guiGraphics.fillGradient(posX, posY, posX + 16, posY + 16, SLOT_COLOR, -2130706433);
+    public void drawScreen(int mouseX, int mouseY, float partialTicks) {
+        super.drawScreen(mouseX, mouseY, partialTicks);
+        for (HoverArea area : hoverAreas) {
+            if (area.isHovered(guiLeft, guiTop, mouseX, mouseY)) {
+                List<String> tip = area.getTooltip();
+                if (tip != null && !tip.isEmpty()) {
+                    drawHoveringText(tip, mouseX, mouseY, fontRendererObj);
+                    return;
+                }
+            }
+        }
     }
 
     @Override
-    public boolean mouseClicked(MouseButtonEvent event, boolean b) {
-        if (itemHoverArea.isHovered(leftPos, topPos, (int) event.x(), (int) event.y())) {
-            if (event.hasShiftDown()) {
-                item.setValue("");
-                filter.setTag(null);
+    protected void mouseClicked(int mouseX, int mouseY, int button) {
+        itemField.mouseClicked(mouseX, mouseY, button);
+        if (hasNBT()) {
+            nbtField.mouseClicked(mouseX, mouseY, button);
+        }
+
+        if (itemHoverArea.isHovered(guiLeft, guiTop, mouseX, mouseY)) {
+            if (isShiftKeyDown()) {
+                itemField.setText("");
+                if (filter != null) {
+                    filter.setTag(null);
+                }
             } else {
-                onInsertStack(getMenu().getCarried());
+                onInsertStack(mc.thePlayer.inventory.getItemStack());
             }
-            return true;
+            return;
         }
-        if (destinationHoverArea.isHovered(leftPos, topPos, (int) event.x(), (int) event.y())) {
-            onInsertDestination(getMenu().getCarried());
-            return true;
+        if (destinationHoverArea.isHovered(guiLeft, guiTop, mouseX, mouseY)) {
+            onInsertDestination(mc.thePlayer.inventory.getItemStack());
+            return;
         }
-
-        if (event.hasShiftDown()) {
-            Slot sl = getHoveredSlot();
-            if (sl != null) {
-                onInsertStack(sl.getItem());
+        if (isShiftKeyDown()) {
+            Slot hovered = getSlotAt(mouseX, mouseY);
+            if (hovered != null && hovered.getHasStack()) {
+                onInsertStack(hovered.getStack());
+                return;
             }
         }
+        super.mouseClicked(mouseX, mouseY, button);
+    }
 
-        return super.mouseClicked(event, b);
+    private Slot getSlotAt(int mouseX, int mouseY) {
+        for (int i = 0; i < inventorySlots.inventorySlots.size(); i++) {
+            Slot slot = (Slot) inventorySlots.inventorySlots.get(i);
+            if (mouseX >= guiLeft + slot.xDisplayPosition - 1 && mouseX < guiLeft + slot.xDisplayPosition + 17
+                && mouseY >= guiTop + slot.yDisplayPosition - 1
+                && mouseY < guiTop + slot.yDisplayPosition + 17) {
+                return slot;
+            }
+        }
+        return null;
     }
 
     @Override
-    public boolean keyPressed(KeyEvent event) {
-        if (event.isEscape()) {
-            minecraft.player.closeContainer();
-            return true;
+    protected void keyTyped(char typedChar, int keyCode) {
+        if (keyCode == Keyboard.KEY_ESCAPE) {
+            mc.thePlayer.closeScreen();
+            return;
         }
-
-        return item.keyPressed(event) ||
-                item.canConsumeInput() ||
-                nbt.keyPressed(event) ||
-                nbt.canConsumeInput() || super.keyPressed(event);
+        if (itemField.isFocused()) {
+            String prev = itemField.getText();
+            if (itemField.textboxKeyTyped(typedChar, keyCode)) {
+                if (!prev.equals(itemField.getText())) {
+                    onItemTextChanged(itemField.getText());
+                }
+                return;
+            }
+        }
+        if (hasNBT() && nbtField.isFocused()) {
+            String prev = nbtField.getText();
+            if (nbtField.textboxKeyTyped(typedChar, keyCode)) {
+                if (!prev.equals(nbtField.getText())) {
+                    onNbtTextChanged(nbtField.getText());
+                }
+                return;
+            }
+        }
+        super.keyTyped(typedChar, keyCode);
     }
-
-    @Override
-    public void resize(int x, int y) {
-        String itemTxt = item.getValue();
-        String nbtTxt = nbt.getValue();
-        init(x, y);
-        item.setValue(itemTxt);
-        nbt.setValue(nbtTxt);
-    }
-
 }

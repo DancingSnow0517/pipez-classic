@@ -1,70 +1,64 @@
 package de.maxhenkel.pipez.net;
 
-import de.maxhenkel.corelib.net.Message;
-import de.maxhenkel.pipez.Filter;
-import de.maxhenkel.pipez.PipezMod;
-import de.maxhenkel.pipez.blocks.tileentity.types.PipeType;
-import de.maxhenkel.pipez.gui.ExtractContainer;
-import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.network.protocol.PacketFlow;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.Identifier;
-import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.neoforge.network.handling.IPayloadContext;
-
 import java.util.List;
 import java.util.UUID;
 
-public class RemoveFilterMessage implements Message<RemoveFilterMessage> {
+import net.minecraft.entity.player.EntityPlayerMP;
 
-    public static final CustomPacketPayload.Type<RemoveFilterMessage> TYPE = new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(PipezMod.MODID, "remove_filter"));
+import cpw.mods.fml.common.network.simpleimpl.IMessage;
+import cpw.mods.fml.common.network.simpleimpl.IMessageHandler;
+import cpw.mods.fml.common.network.simpleimpl.MessageContext;
+import de.maxhenkel.pipez.Filter;
+import de.maxhenkel.pipez.blocks.tileentity.types.PipeType;
+import de.maxhenkel.pipez.gui.ExtractContainer;
+import io.netty.buffer.ByteBuf;
 
-    private UUID filter;
+public class RemoveFilterMessage implements IMessage {
+
+    private UUID filterId;
     private int index;
 
-    public RemoveFilterMessage() {
+    public RemoveFilterMessage() {}
 
-    }
-
-    public RemoveFilterMessage(UUID filter, int index) {
-        this.filter = filter;
+    public RemoveFilterMessage(UUID filterId, int index) {
+        this.filterId = filterId;
         this.index = index;
     }
 
     @Override
-    public PacketFlow getExecutingSide() {
-        return PacketFlow.SERVERBOUND;
+    public void fromBytes(ByteBuf buf) {
+        this.filterId = new UUID(buf.readLong(), buf.readLong());
+        this.index = buf.readInt();
     }
 
     @Override
-    public void executeServerSide(IPayloadContext context) {
-        if (!(context.player() instanceof ServerPlayer sender)) {
-            return;
+    public void toBytes(ByteBuf buf) {
+        buf.writeLong(filterId.getMostSignificantBits());
+        buf.writeLong(filterId.getLeastSignificantBits());
+        buf.writeInt(index);
+    }
+
+    public static class Handler implements IMessageHandler<RemoveFilterMessage, IMessage> {
+
+        @Override
+        public IMessage onMessage(RemoveFilterMessage message, MessageContext ctx) {
+            EntityPlayerMP player = ctx.getServerHandler().playerEntity;
+            if (player.openContainer instanceof ExtractContainer) {
+                ExtractContainer container = (ExtractContainer) player.openContainer;
+                PipeType<?>[] types = container.getPipe()
+                    .getPipeTypes();
+                if (message.index >= 0 && message.index < types.length) {
+                    PipeType<?> pipeType = types[message.index];
+                    List<Filter<?, ?>> filters = container.getPipe()
+                        .getFilters(container.getSide(), pipeType);
+                    filters.removeIf(
+                        f -> f.getId()
+                            .equals(message.filterId));
+                    container.getPipe()
+                        .setFilters(container.getSide(), pipeType, filters);
+                }
+            }
+            return null;
         }
-        if (sender.containerMenu instanceof ExtractContainer extractContainer) {
-            PipeType<?, ?> pipeType = extractContainer.getPipe().getPipeTypes()[index];
-            List<Filter<?, ?>> filters = extractContainer.getPipe().getFilters(extractContainer.getSide(), pipeType);
-            filters.removeIf(f -> f.getId().equals(filter));
-            extractContainer.getPipe().setFilters(extractContainer.getSide(), pipeType, filters);
-        }
     }
-
-    @Override
-    public RemoveFilterMessage fromBytes(RegistryFriendlyByteBuf packetBuffer) {
-        filter = packetBuffer.readUUID();
-        index = packetBuffer.readInt();
-        return this;
-    }
-
-    @Override
-    public void toBytes(RegistryFriendlyByteBuf packetBuffer) {
-        packetBuffer.writeUUID(filter);
-        packetBuffer.writeInt(index);
-    }
-
-    @Override
-    public Type<RemoveFilterMessage> type() {
-        return TYPE;
-    }
-
 }

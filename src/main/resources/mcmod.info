@@ -1,0 +1,21 @@
+{
+  "modListVersion": 2,
+  "modList": [{
+    "modid": "${modId}",
+    "name": "${modName}",
+    "description": "Simple and efficient pipes, migrated to Minecraft 1.7.10 GTNH.",
+    "version": "${modVersion}",
+    "mcversion": "${minecraftVersion}",
+    "url": "https://www.curseforge.com/minecraft/mc-mods/pipez",
+    "updateUrl": "",
+    "authorList": ["Max Henkel"],
+    "credits": "Original mod by Max Henkel, ported to 1.7.10 GTNH",
+    "logoFile": "icon.png",
+    "screenshots": [],
+    "parent": "",
+    "requiredMods": [],
+    "dependencies": [],
+    "dependants": [],
+    "useDependencyInformation": false
+  }]
+}

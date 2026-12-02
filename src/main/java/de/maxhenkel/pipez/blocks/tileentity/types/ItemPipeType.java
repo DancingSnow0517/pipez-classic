@@ -1,42 +1,43 @@
 package de.maxhenkel.pipez.blocks.tileentity.types;
 
-import de.maxhenkel.pipez.*;
+import java.util.ArrayList;
+import java.util.List;
+
+import javax.annotation.Nullable;
+
+import net.minecraft.inventory.IInventory;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.StatCollector;
+import net.minecraftforge.common.util.ForgeDirection;
+
+import de.maxhenkel.pipez.Filter;
+import de.maxhenkel.pipez.ItemFilter;
+import de.maxhenkel.pipez.PipezMod;
+import de.maxhenkel.pipez.Upgrade;
 import de.maxhenkel.pipez.blocks.ModBlocks;
 import de.maxhenkel.pipez.blocks.tileentity.PipeLogicTileEntity;
 import de.maxhenkel.pipez.blocks.tileentity.PipeTileEntity;
 import de.maxhenkel.pipez.blocks.tileentity.UpgradeTileEntity;
-import de.maxhenkel.pipez.datacomponents.ItemData;
-import de.maxhenkel.pipez.items.ModItems;
-import de.maxhenkel.pipez.utils.ComponentUtils;
-import net.minecraft.core.Direction;
-import net.minecraft.core.HolderLookup;
-import net.minecraft.core.component.DataComponentType;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.chat.Component;
-import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.capabilities.BlockCapability;
-import net.neoforged.neoforge.capabilities.Capabilities;
-import net.neoforged.neoforge.transfer.ResourceHandler;
-import net.neoforged.neoforge.transfer.ResourceHandlerUtil;
-import net.neoforged.neoforge.transfer.item.ItemResource;
+import de.maxhenkel.pipez.utils.InventoryUtils;
+import de.maxhenkel.pipez.utils.NbtCompareUtils;
 
-import javax.annotation.Nullable;
-import java.util.Collections;
-import java.util.List;
-import java.util.stream.Collectors;
-
-public class ItemPipeType extends PipeType<Item, ItemData> {
+public class ItemPipeType extends PipeType<ItemStack> {
 
     public static final ItemPipeType INSTANCE = new ItemPipeType();
 
     @Override
-    public BlockCapability<?, Direction> getCapability() {
-        return Capabilities.Item.BLOCK;
+    public String getKey() {
+        return "Item";
     }
 
     @Override
-    public Filter<?, Item> createFilter() {
+    public boolean canInsert(PipeTileEntity.Connection connection) {
+        return connection.getItemInventory() != null;
+    }
+
+    @Override
+    public Filter<?, ItemStack> createFilter() {
         return new ItemFilter();
     }
 
@@ -52,18 +53,20 @@ public class ItemPipeType extends PipeType<Item, ItemData> {
 
     @Override
     public ItemStack getIcon() {
-        return new ItemStack(ModBlocks.ITEM_PIPE.get());
+        return new ItemStack(ModBlocks.ITEM_PIPE);
     }
 
     @Override
-    public Component getTransferText(@Nullable Upgrade upgrade) {
-        return Component.translatable("tooltip.pipez.rate.item", getRate(upgrade), getSpeed(upgrade));
+    public String getTransferText(@Nullable Upgrade upgrade) {
+        return StatCollector.translateToLocalFormatted("tooltip.pipez.rate.item", getRate(upgrade), getSpeed(upgrade));
     }
 
     @Override
     public void tick(PipeLogicTileEntity tileEntity) {
-        for (Direction side : Direction.values()) {
-            if (tileEntity.getLevel().getGameTime() % getSpeed(tileEntity, side) != 0) {
+        long worldTime = tileEntity.getWorldObj()
+            .getTotalWorldTime();
+        for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
+            if (worldTime % getSpeed(tileEntity, side) != 0) {
                 continue;
             }
             if (!tileEntity.isExtracting(side)) {
@@ -76,36 +79,44 @@ public class ItemPipeType extends PipeType<Item, ItemData> {
             if (extractingConnection == null) {
                 continue;
             }
-            ResourceHandler<ItemResource> itemHandler = extractingConnection.getItemHandler();
-            if (itemHandler == null) {
+            IInventory source = extractingConnection.getItemInventory();
+            if (source == null) {
                 continue;
             }
 
             List<PipeTileEntity.Connection> connections = tileEntity.getSortedConnections(side, this);
-
-            if (tileEntity.getDistribution(side, this).equals(UpgradeTileEntity.Distribution.ROUND_ROBIN)) {
-                insertEqually(tileEntity, side, connections, itemHandler);
+            if (tileEntity.getDistribution(side, this) == UpgradeTileEntity.Distribution.ROUND_ROBIN) {
+                insertEqually(tileEntity, side, extractingConnection.getDirection(), connections, source);
             } else {
-                insertOrdered(tileEntity, side, connections, itemHandler);
+                insertOrdered(tileEntity, side, extractingConnection.getDirection(), connections, source);
             }
         }
     }
 
-    protected void insertEqually(PipeLogicTileEntity tileEntity, Direction side, List<PipeTileEntity.Connection> connections, ResourceHandler<ItemResource> itemHandler) {
+    protected void insertEqually(PipeLogicTileEntity tileEntity, ForgeDirection side, ForgeDirection sourceSide,
+        List<PipeTileEntity.Connection> connections, IInventory source) {
         if (connections.isEmpty()) {
             return;
         }
         int itemsToTransfer = getRate(tileEntity, side);
         boolean[] inventoriesFull = new boolean[connections.size()];
         int p = tileEntity.getRoundRobinIndex(side, this) % connections.size();
+        boolean blacklist = tileEntity.getFilterMode(side, this) == UpgradeTileEntity.FilterMode.BLACKLIST;
+        List<Filter<?, ?>> filters = tileEntity.getFilters(side, this);
+
         while (itemsToTransfer > 0 && hasNotInserted(inventoriesFull)) {
             PipeTileEntity.Connection connection = connections.get(p);
-            ResourceHandler<ItemResource> destination = connection.getItemHandler();
+            IInventory destination = connection.getItemInventory();
             boolean hasInserted = false;
-            if (destination != null && !inventoriesFull[p] && !ResourceHandlerUtil.isFull(destination)) {
-                int moved = ResourceHandlerUtil.move(itemHandler, destination, resource -> {
-                    return canInsert(tileEntity.getLevel().registryAccess(), connection, resource.toStack(), tileEntity.getFilters(side, this)) != tileEntity.getFilterMode(side, this).equals(UpgradeTileEntity.FilterMode.BLACKLIST);
-                }, 1, null);
+            if (destination != null && !inventoriesFull[p]
+                && !InventoryUtils.isFull(destination, connection.getDirection())) {
+                int moved = InventoryUtils.moveItems(
+                    source,
+                    sourceSide,
+                    destination,
+                    connection.getDirection(),
+                    stack -> canInsert(connection, stack, filters) != blacklist,
+                    1);
                 if (moved > 0) {
                     hasInserted = true;
                     itemsToTransfer -= moved;
@@ -120,67 +131,85 @@ public class ItemPipeType extends PipeType<Item, ItemData> {
         tileEntity.setRoundRobinIndex(side, this, p);
     }
 
-    protected void insertOrdered(PipeLogicTileEntity tileEntity, Direction side, List<PipeTileEntity.Connection> connections, ResourceHandler<ItemResource> itemHandler) {
+    protected void insertOrdered(PipeLogicTileEntity tileEntity, ForgeDirection side, ForgeDirection sourceSide,
+        List<PipeTileEntity.Connection> connections, IInventory source) {
         int itemsToTransfer = getRate(tileEntity, side);
+        boolean blacklist = tileEntity.getFilterMode(side, this) == UpgradeTileEntity.FilterMode.BLACKLIST;
+        List<Filter<?, ?>> filters = tileEntity.getFilters(side, this);
 
         for (PipeTileEntity.Connection connection : connections) {
-            ResourceHandler<ItemResource> destination = connection.getItemHandler();
-            if (destination == null) {
+            IInventory destination = connection.getItemInventory();
+            if (destination == null || InventoryUtils.isFull(destination, connection.getDirection())) {
                 continue;
             }
-            if (ResourceHandlerUtil.isFull(destination)) {
-                continue;
-            }
-            int moved = ResourceHandlerUtil.move(itemHandler, destination, resource -> {
-                return canInsert(tileEntity.getLevel().registryAccess(), connection, resource.toStack(), tileEntity.getFilters(side, this)) != tileEntity.getFilterMode(side, this).equals(UpgradeTileEntity.FilterMode.BLACKLIST);
-            }, itemsToTransfer, null);
-
+            int moved = InventoryUtils.moveItems(
+                source,
+                sourceSide,
+                destination,
+                connection.getDirection(),
+                stack -> canInsert(connection, stack, filters) != blacklist,
+                itemsToTransfer);
             itemsToTransfer -= moved;
-
             if (itemsToTransfer <= 0) {
                 break;
             }
         }
     }
 
-    private boolean canInsert(HolderLookup.Provider provider, PipeTileEntity.Connection connection, ItemStack stack, List<Filter<?, ?>> filters) {
-        for (Filter<?, Item> filter : filters.stream().map(filter -> (Filter<?, Item>) filter).filter(Filter::isInvert).filter(f -> matchesConnection(connection, f)).collect(Collectors.toList())) {
-            if (matches(provider, filter, stack)) {
+    @SuppressWarnings("unchecked")
+    private boolean canInsert(PipeTileEntity.Connection connection, ItemStack stack, List<Filter<?, ?>> filters) {
+        List<Filter<?, ItemStack>> inverted = new ArrayList<>();
+        List<Filter<?, ItemStack>> regular = new ArrayList<>();
+        for (Filter<?, ?> raw : filters) {
+            Filter<?, ItemStack> f = (Filter<?, ItemStack>) raw;
+            if (!matchesConnection(connection, f)) {
+                continue;
+            }
+            if (f.isInvert()) {
+                inverted.add(f);
+            } else {
+                regular.add(f);
+            }
+        }
+        for (Filter<?, ItemStack> filter : inverted) {
+            if (matches(filter, stack)) {
                 return false;
             }
         }
-        List<Filter<?, Item>> collect = filters.stream().map(filter -> (Filter<?, Item>) filter).filter(f -> !f.isInvert()).filter(f -> matchesConnection(connection, f)).collect(Collectors.toList());
-        if (collect.isEmpty()) {
+        if (regular.isEmpty()) {
             return true;
         }
-        for (Filter<?, Item> filter : collect) {
-            if (matches(provider, filter, stack)) {
+        for (Filter<?, ItemStack> filter : regular) {
+            if (matches(filter, stack)) {
                 return true;
             }
         }
         return false;
     }
 
-    private boolean matches(HolderLookup.Provider provider, Filter<?, Item> filter, ItemStack stack) {
-        CompoundTag metadata = filter.getMetadata();
+    private boolean matches(Filter<?, ItemStack> filter, ItemStack stack) {
+        NBTTagCompound metadata = filter.getMetadata();
         if (metadata == null) {
-            return filter.getTag() == null || filter.getTag().contains(stack.getItem());
+            return filter.getTag() == null || filter.getTag()
+                .contains(stack);
         }
-        CompoundTag stackNBT = ComponentUtils.getTag(provider, stack);
+        NBTTagCompound stackNBT = stack.getTagCompound();
         if (filter.isExactMetadata()) {
-            if (deepExactCompare(metadata, stackNBT)) {
-                return filter.getTag() == null || filter.getTag().contains(stack.getItem());
-            } else {
-                return false;
+            NBTTagCompound compareTarget = stackNBT != null ? stackNBT : new NBTTagCompound();
+            if (NbtCompareUtils.deepExactCompare(metadata, compareTarget)) {
+                return filter.getTag() == null || filter.getTag()
+                    .contains(stack);
             }
+            return false;
         } else {
-            if (stackNBT.isEmpty()) {
-                return metadata.size() <= 0;
+            if (stackNBT == null || stackNBT.hasNoTags()) {
+                return metadata.hasNoTags();
             }
-            if (!deepFuzzyCompare(metadata, stackNBT)) {
+            if (!NbtCompareUtils.deepFuzzyCompare(metadata, stackNBT)) {
                 return false;
             }
-            return filter.getTag() == null || filter.getTag().contains(stack.getItem());
+            return filter.getTag() == null || filter.getTag()
+                .contains(stack);
         }
     }
 
@@ -193,23 +222,23 @@ public class ItemPipeType extends PipeType<Item, ItemData> {
         return false;
     }
 
-    public int getSpeed(PipeLogicTileEntity tileEntity, Direction direction) {
+    public int getSpeed(PipeLogicTileEntity tileEntity, ForgeDirection direction) {
         return getSpeed(tileEntity.getUpgrade(direction));
     }
 
     public int getSpeed(@Nullable Upgrade upgrade) {
         if (upgrade == null) {
-            return PipezMod.SERVER_CONFIG.itemPipeSpeed.get();
+            return PipezMod.SERVER_CONFIG.itemPipeSpeed;
         }
         switch (upgrade) {
             case BASIC:
-                return PipezMod.SERVER_CONFIG.itemPipeSpeedBasic.get();
+                return PipezMod.SERVER_CONFIG.itemPipeSpeedBasic;
             case IMPROVED:
-                return PipezMod.SERVER_CONFIG.itemPipeSpeedImproved.get();
+                return PipezMod.SERVER_CONFIG.itemPipeSpeedImproved;
             case ADVANCED:
-                return PipezMod.SERVER_CONFIG.itemPipeSpeedAdvanced.get();
+                return PipezMod.SERVER_CONFIG.itemPipeSpeedAdvanced;
             case ULTIMATE:
-                return PipezMod.SERVER_CONFIG.itemPipeSpeedUltimate.get();
+                return PipezMod.SERVER_CONFIG.itemPipeSpeedUltimate;
             case INFINITY:
             default:
                 return 1;
@@ -219,33 +248,20 @@ public class ItemPipeType extends PipeType<Item, ItemData> {
     @Override
     public int getRate(@Nullable Upgrade upgrade) {
         if (upgrade == null) {
-            return PipezMod.SERVER_CONFIG.itemPipeAmount.get();
+            return PipezMod.SERVER_CONFIG.itemPipeAmount;
         }
         switch (upgrade) {
             case BASIC:
-                return PipezMod.SERVER_CONFIG.itemPipeAmountBasic.get();
+                return PipezMod.SERVER_CONFIG.itemPipeAmountBasic;
             case IMPROVED:
-                return PipezMod.SERVER_CONFIG.itemPipeAmountImproved.get();
+                return PipezMod.SERVER_CONFIG.itemPipeAmountImproved;
             case ADVANCED:
-                return PipezMod.SERVER_CONFIG.itemPipeAmountAdvanced.get();
+                return PipezMod.SERVER_CONFIG.itemPipeAmountAdvanced;
             case ULTIMATE:
-                return PipezMod.SERVER_CONFIG.itemPipeAmountUltimate.get();
+                return PipezMod.SERVER_CONFIG.itemPipeAmountUltimate;
             case INFINITY:
             default:
                 return Integer.MAX_VALUE;
         }
     }
-
-    @Override
-    public DataComponentType<ItemData> getDataComponentType() {
-        return ModItems.ITEM_DATA_COMPONENT.get();
-    }
-
-    private static final ItemData DEFAULT = new ItemData(UpgradeTileEntity.FilterMode.WHITELIST, UpgradeTileEntity.RedstoneMode.IGNORED, UpgradeTileEntity.Distribution.NEAREST, Collections.emptyList());
-
-    @Override
-    public ItemData defaultData() {
-        return DEFAULT;
-    }
-
 }

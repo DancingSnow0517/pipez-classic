@@ -1,24 +1,27 @@
 package de.maxhenkel.pipez.blocks;
 
-import de.maxhenkel.pipez.PipezMod;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.state.BlockBehaviour;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.registries.DeferredHolder;
-import net.neoforged.neoforge.registries.DeferredRegister;
+import net.minecraft.block.Block;
 
-public class ModBlocks {
+import cpw.mods.fml.common.registry.GameRegistry;
 
-    private static final DeferredRegister.Blocks BLOCK_REGISTER = DeferredRegister.createBlocks(PipezMod.MODID);
+public final class ModBlocks {
 
-    public static final DeferredHolder<Block, ItemPipeBlock> ITEM_PIPE = BLOCK_REGISTER.registerBlock("item_pipe", ItemPipeBlock::new, BlockBehaviour.Properties::of);
-    public static final DeferredHolder<Block, FluidPipeBlock> FLUID_PIPE = BLOCK_REGISTER.registerBlock("fluid_pipe", FluidPipeBlock::new, BlockBehaviour.Properties::of);
-    public static final DeferredHolder<Block, EnergyPipeBlock> ENERGY_PIPE = BLOCK_REGISTER.registerBlock("energy_pipe", EnergyPipeBlock::new, BlockBehaviour.Properties::of);
-    public static final DeferredHolder<Block, UniversalPipeBlock> UNIVERSAL_PIPE = BLOCK_REGISTER.registerBlock("universal_pipe", UniversalPipeBlock::new, BlockBehaviour.Properties::of);
-    public static final DeferredHolder<Block, GasPipeBlock> GAS_PIPE = BLOCK_REGISTER.registerBlock("gas_pipe", GasPipeBlock::new, BlockBehaviour.Properties::of);
+    public static ItemPipeBlock ITEM_PIPE;
+    public static FluidPipeBlock FLUID_PIPE;
+    public static EnergyPipeBlock ENERGY_PIPE;
+    public static UniversalPipeBlock UNIVERSAL_PIPE;
 
-    public static void init(IEventBus eventBus) {
-        BLOCK_REGISTER.register(eventBus);
+    private ModBlocks() {}
+
+    public static void init() {
+        ITEM_PIPE = register(new ItemPipeBlock(), "item_pipe");
+        FLUID_PIPE = register(new FluidPipeBlock(), "fluid_pipe");
+        ENERGY_PIPE = register(new EnergyPipeBlock(), "energy_pipe");
+        UNIVERSAL_PIPE = register(new UniversalPipeBlock(), "universal_pipe");
     }
 
+    private static <T extends Block> T register(T block, String name) {
+        GameRegistry.registerBlock(block, name);
+        return block;
+    }
 }

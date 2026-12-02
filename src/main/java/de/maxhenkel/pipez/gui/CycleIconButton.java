@@ -1,56 +1,61 @@
 package de.maxhenkel.pipez.gui;
 
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.AbstractButton;
-import net.minecraft.client.gui.narration.NarrationElementOutput;
-import net.minecraft.client.input.InputWithModifiers;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
-
 import java.util.List;
-import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-public class CycleIconButton extends AbstractButton {
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiButton;
+import net.minecraft.util.ResourceLocation;
 
-    private List<Icon> icons;
-    private Supplier<Integer> index;
-    private Consumer<CycleIconButton> onPress;
+import org.lwjgl.opengl.GL11;
 
-    public CycleIconButton(int x, int y, List<Icon> icons, Supplier<Integer> index, Consumer<CycleIconButton> onPress) {
-        super(x, y, 20, 20, Component.empty());
+import cpw.mods.fml.relauncher.Side;
+import cpw.mods.fml.relauncher.SideOnly;
+
+@SideOnly(Side.CLIENT)
+public class CycleIconButton extends GuiButton {
+
+    private final List<Icon> icons;
+    private final Supplier<Integer> indexSupplier;
+
+    public CycleIconButton(int id, int x, int y, List<Icon> icons, Supplier<Integer> indexSupplier) {
+        super(id, x, y, 20, 20, "");
         this.icons = icons;
-        this.index = index;
-        this.onPress = onPress;
+        this.indexSupplier = indexSupplier;
     }
 
     @Override
-    public void extractContents(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTicks) {
-        extractDefaultSprite(guiGraphics);
-        Icon icon = icons.get(index.get());
-        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, icon.texture, getX() + 2, getY() + 2, icon.offsetX, icon.offsetY, 16, 16, 256, 256);
-    }
-
-    @Override
-    protected void updateWidgetNarration(NarrationElementOutput output) {
-        defaultButtonNarrationText(output);
-    }
-
-    @Override
-    public void onPress(InputWithModifiers input) {
-        onPress.accept(this);
+    public void drawButton(Minecraft mc, int mouseX, int mouseY) {
+        super.drawButton(mc, mouseX, mouseY);
+        if (!visible) {
+            return;
+        }
+        int idx = indexSupplier.get();
+        if (idx < 0 || idx >= icons.size()) {
+            idx = 0;
+        }
+        Icon icon = icons.get(idx);
+        mc.getTextureManager()
+            .bindTexture(icon.texture);
+        if (enabled) {
+            GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+        } else {
+            GL11.glColor4f(0.5F, 0.5F, 0.5F, 1.0F);
+        }
+        drawTexturedModalRect(xPosition + 2, yPosition + 2, icon.offsetX, icon.offsetY, 16, 16);
+        GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
     }
 
     public static class Icon {
-        private Identifier texture;
-        private int offsetX, offsetY;
 
-        public Icon(Identifier texture, int offsetX, int offsetY) {
+        private final ResourceLocation texture;
+        private final int offsetX;
+        private final int offsetY;
+
+        public Icon(ResourceLocation texture, int offsetX, int offsetY) {
             this.texture = texture;
             this.offsetX = offsetX;
             this.offsetY = offsetY;
         }
     }
-
 }

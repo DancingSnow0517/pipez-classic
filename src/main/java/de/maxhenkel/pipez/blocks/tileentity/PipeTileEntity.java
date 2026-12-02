@@ -1,45 +1,33 @@
 package de.maxhenkel.pipez.blocks.tileentity;
 
-import de.maxhenkel.corelib.blockentity.ITickableBlockEntity;
-import de.maxhenkel.corelib.codec.ValueInputOutputUtils;
-import de.maxhenkel.pipez.DirectionalPosition;
-import de.maxhenkel.pipez.blocks.PipeBlock;
-import de.maxhenkel.pipez.capabilities.ModCapabilities;
-import de.maxhenkel.pipez.utils.MekanismUtils;
-import mekanism.api.chemical.IChemicalHandler;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
-import net.minecraft.core.HolderLookup;
-import net.minecraft.nbt.ByteTag;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.ListTag;
-import net.minecraft.network.protocol.Packet;
-import net.minecraft.network.protocol.game.ClientGamePacketListener;
-import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
-import net.minecraft.server.level.ServerChunkCache;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraft.world.level.block.entity.BlockEntityType;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.storage.TagValueOutput;
-import net.minecraft.world.level.storage.ValueInput;
-import net.minecraft.world.level.storage.ValueOutput;
-import net.neoforged.neoforge.capabilities.BlockCapability;
-import net.neoforged.neoforge.capabilities.BlockCapabilityCache;
-import net.neoforged.neoforge.capabilities.Capabilities;
-import net.neoforged.neoforge.transfer.ResourceHandler;
-import net.neoforged.neoforge.transfer.energy.EnergyHandler;
-import net.neoforged.neoforge.transfer.fluid.FluidResource;
-import net.neoforged.neoforge.transfer.item.ItemResource;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import javax.annotation.Nullable;
-import java.util.*;
 
-public abstract class PipeTileEntity extends BlockEntity implements ITickableBlockEntity {
+import net.minecraft.block.Block;
+import net.minecraft.inventory.IInventory;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.network.NetworkManager;
+import net.minecraft.network.Packet;
+import net.minecraft.network.play.server.S35PacketUpdateTileEntity;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.world.World;
+import net.minecraftforge.common.util.ForgeDirection;
+import net.minecraftforge.fluids.IFluidHandler;
+
+import de.maxhenkel.pipez.BlockPos;
+import de.maxhenkel.pipez.DirectionalPosition;
+import de.maxhenkel.pipez.blocks.PipeBlock;
+import de.maxhenkel.pipez.utils.InventoryUtils;
+import de.maxhenkel.pipez.utils.RfUtils;
+
+public abstract class PipeTileEntity extends TileEntity {
 
     @Nullable
     protected List<Connection> connectionCache;
@@ -48,19 +36,19 @@ public abstract class PipeTileEntity extends BlockEntity implements ITickableBlo
     protected boolean[] extractingSides;
     protected boolean[] disconnectedSides;
 
-    /**
-     * Invalidating the cache five ticks after load, because Mekanism is broken!
-     */
-    private int invalidateCountdown;
+    private int invalidateCountdown = -1;
 
-    public PipeTileEntity(BlockEntityType<?> tileEntityTypeIn, BlockPos pos, BlockState state) {
-        super(tileEntityTypeIn, pos, state);
-        extractingSides = new boolean[Direction.values().length];
-        disconnectedSides = new boolean[Direction.values().length];
+    public PipeTileEntity() {
+        extractingSides = new boolean[6];
+        disconnectedSides = new boolean[6];
+    }
+
+    public BlockPos getPos() {
+        return new BlockPos(xCoord, yCoord, zCoord);
     }
 
     public List<Connection> getConnections() {
-        if (level == null) {
+        if (worldObj == null || worldObj.isRemote) {
             return new ArrayList<>();
         }
         if (connectionCache == null) {
@@ -73,8 +61,8 @@ public abstract class PipeTileEntity extends BlockEntity implements ITickableBlo
     }
 
     @Nullable
-    public Connection getExtractingConnection(Direction side) {
-        if (level == null) {
+    public Connection getExtractingConnection(ForgeDirection side) {
+        if (worldObj == null || worldObj.isRemote || side == ForgeDirection.UNKNOWN) {
             return null;
         }
         if (extractingConnectionCache == null) {
@@ -83,58 +71,79 @@ public abstract class PipeTileEntity extends BlockEntity implements ITickableBlo
                 return null;
             }
         }
-        return extractingConnectionCache[side.get3DDataValue()];
+        return extractingConnectionCache[side.ordinal()];
     }
 
-    public static void markPipesDirty(Level world, BlockPos pos) {
-        List<BlockPos> travelPositions = new ArrayList<>();
-        LinkedList<BlockPos> queue = new LinkedList<>();
-        Block block = world.getBlockState(pos).getBlock();
+    public static void markPipesDirty(World world, int x, int y, int z) {
+        if (world == null || world.isRemote) {
+            return;
+        }
+        Block block = world.getBlock(x, y, z);
         if (!(block instanceof PipeBlock)) {
+            markPipesDirtyAround(world, x, y, z);
             return;
         }
         PipeBlock pipeBlock = (PipeBlock) block;
-
-        PipeTileEntity pipeTe = pipeBlock.getTileEntity(world, pos);
+        PipeTileEntity pipeTe = pipeBlock.getTileEntity(world, x, y, z);
         if (pipeTe != null) {
-            for (Direction side : Direction.values()) {
+            for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
                 if (pipeTe.isExtracting(side)) {
-                    if (!pipeBlock.canConnectTo(world, pos, side)) {
+                    if (!pipeBlock.canConnectTo(world, x, y, z, side)) {
                         pipeTe.setExtracting(side, false);
                         if (!pipeTe.hasReasonToStay()) {
-                            pipeBlock.setHasData(world, pos, false);
+                            pipeBlock.setHasData(world, x, y, z, false);
+                        } else {
+                            pipeTe.syncData();
                         }
-                        pipeTe.syncData();
                     }
                 }
             }
         }
 
-        travelPositions.add(pos);
-        addToDirtyList(world, pos, pipeBlock, travelPositions, queue);
-        while (queue.size() > 0) {
-            BlockPos blockPos = queue.removeFirst();
-            block = world.getBlockState(blockPos).getBlock();
-            if (block instanceof PipeBlock) {
-                addToDirtyList(world, blockPos, (PipeBlock) block, travelPositions, queue);
+        Set<BlockPos> visited = new HashSet<>();
+        LinkedList<BlockPos> queue = new LinkedList<>();
+        BlockPos start = new BlockPos(x, y, z);
+        visited.add(start);
+        addToDirtyList(world, start, pipeBlock, visited, queue);
+
+        while (!queue.isEmpty()) {
+            BlockPos current = queue.removeFirst();
+            Block curBlock = world.getBlock(current.getX(), current.getY(), current.getZ());
+            if (curBlock instanceof PipeBlock) {
+                addToDirtyList(world, current, (PipeBlock) curBlock, visited, queue);
             }
         }
-        for (BlockPos p : travelPositions) {
-            BlockEntity te = world.getBlockEntity(p);
-            if (!(te instanceof PipeTileEntity)) {
-                continue;
+
+        for (BlockPos p : visited) {
+            TileEntity te = world.getTileEntity(p.getX(), p.getY(), p.getZ());
+            if (te instanceof PipeTileEntity) {
+                PipeTileEntity pipe = (PipeTileEntity) te;
+                pipe.connectionCache = null;
+                pipe.extractingConnectionCache = null;
             }
-            PipeTileEntity pipe = (PipeTileEntity) te;
-            pipe.connectionCache = null;
         }
     }
 
-    private static void addToDirtyList(Level world, BlockPos pos, PipeBlock pipeBlock, List<BlockPos> travelPositions, LinkedList<BlockPos> queue) {
-        for (Direction direction : Direction.values()) {
-            if (pipeBlock.isConnected(world, pos, direction)) {
-                BlockPos p = pos.relative(direction);
-                if (!travelPositions.contains(p) && !queue.contains(p)) {
-                    travelPositions.add(p);
+    public static void markPipesDirtyAround(World world, int x, int y, int z) {
+        if (world == null || world.isRemote) {
+            return;
+        }
+        for (ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {
+            int nx = x + dir.offsetX;
+            int ny = y + dir.offsetY;
+            int nz = z + dir.offsetZ;
+            if (world.getBlock(nx, ny, nz) instanceof PipeBlock) {
+                markPipesDirty(world, nx, ny, nz);
+            }
+        }
+    }
+
+    private static void addToDirtyList(World world, BlockPos pos, PipeBlock pipeBlock, Set<BlockPos> visited,
+        LinkedList<BlockPos> queue) {
+        for (ForgeDirection direction : ForgeDirection.VALID_DIRECTIONS) {
+            if (pipeBlock.isConnected(world, pos.getX(), pos.getY(), pos.getZ(), direction)) {
+                BlockPos p = pos.offset(direction);
+                if (visited.add(p)) {
                     queue.add(p);
                 }
             }
@@ -142,12 +151,12 @@ public abstract class PipeTileEntity extends BlockEntity implements ITickableBlo
     }
 
     private void updateConnectionCache() {
-        if (!(level instanceof ServerLevel serverLevel)) {
+        if (worldObj == null || worldObj.isRemote) {
             connectionCache = null;
             return;
         }
-        BlockState blockState = getBlockState();
-        if (!(blockState.getBlock() instanceof PipeBlock)) {
+        Block block = worldObj.getBlock(xCoord, yCoord, zCoord);
+        if (!(block instanceof PipeBlock)) {
             connectionCache = null;
             return;
         }
@@ -157,96 +166,108 @@ public abstract class PipeTileEntity extends BlockEntity implements ITickableBlo
         }
 
         Map<DirectionalPosition, Connection> connections = new HashMap<>();
+        LinkedList<BlockPos> queue = new LinkedList<>();
+        Map<BlockPos, Integer> distances = new HashMap<>();
+        Set<BlockPos> visited = new HashSet<>();
 
-        Map<BlockPos, Integer> queue = new HashMap<>();
-        List<BlockPos> travelPositions = new ArrayList<>();
+        BlockPos start = getPos();
+        visited.add(start);
+        distances.put(start, 0);
+        queue.add(start);
 
-        addToQueue(serverLevel, worldPosition, queue, travelPositions, connections, 1);
-
-        while (queue.size() > 0) {
-            Map.Entry<BlockPos, Integer> blockPosIntegerEntry = queue.entrySet().stream().findAny().get();
-            addToQueue(serverLevel, blockPosIntegerEntry.getKey(), queue, travelPositions, connections, blockPosIntegerEntry.getValue());
-            travelPositions.add(blockPosIntegerEntry.getKey());
-            queue.remove(blockPosIntegerEntry.getKey());
+        while (!queue.isEmpty()) {
+            BlockPos current = queue.removeFirst();
+            int distance = distances.get(current) + 1;
+            addToQueue(worldObj, current, queue, distances, visited, connections, distance);
         }
 
         connectionCache = new ArrayList<>(connections.values());
     }
 
     private void updateExtractingConnectionCache() {
-        if (!(level instanceof ServerLevel serverLevel)) {
-            connectionCache = null;
+        if (worldObj == null || worldObj.isRemote) {
+            extractingConnectionCache = null;
             return;
         }
-        BlockState blockState = getBlockState();
-        if (!(blockState.getBlock() instanceof PipeBlock)) {
+        Block block = worldObj.getBlock(xCoord, yCoord, zCoord);
+        if (!(block instanceof PipeBlock)) {
             extractingConnectionCache = null;
             return;
         }
 
-        extractingConnectionCache = new Connection[Direction.values().length];
-
-        for (Direction direction : Direction.values()) {
+        extractingConnectionCache = new Connection[6];
+        BlockPos selfPos = getPos();
+        for (ForgeDirection direction : ForgeDirection.VALID_DIRECTIONS) {
             if (!isExtracting(direction)) {
-                extractingConnectionCache[direction.get3DDataValue()] = null;
+                extractingConnectionCache[direction.ordinal()] = null;
                 continue;
             }
-            extractingConnectionCache[direction.get3DDataValue()] = new Connection(serverLevel, getBlockPos().relative(direction), direction.getOpposite(), 1);
+            extractingConnectionCache[direction
+                .ordinal()] = new Connection(worldObj, selfPos.offset(direction), direction.getOpposite(), 1);
         }
     }
 
-    public void addToQueue(ServerLevel world, BlockPos position, Map<BlockPos, Integer> queue, List<BlockPos> travelPositions, Map<DirectionalPosition, Connection> insertPositions, int distance) {
-        Block block = world.getBlockState(position).getBlock();
+    private void addToQueue(World world, BlockPos position, LinkedList<BlockPos> queue,
+        Map<BlockPos, Integer> distances, Set<BlockPos> visited, Map<DirectionalPosition, Connection> insertPositions,
+        int distance) {
+        Block block = world.getBlock(position.getX(), position.getY(), position.getZ());
         if (!(block instanceof PipeBlock)) {
             return;
         }
         PipeBlock pipeBlock = (PipeBlock) block;
-        for (Direction direction : Direction.values()) {
-            if (pipeBlock.isConnected(world, position, direction)) {
-                BlockPos p = position.relative(direction);
-                DirectionalPosition dp = new DirectionalPosition(p, direction.getOpposite());
-                Connection connection = new Connection(world, dp.getPos(), dp.getDirection(), distance);
-                if (!isExtracting(level, position, direction) && canInsert(level, connection)) {
-                    if (!insertPositions.containsKey(dp)) {
-                        insertPositions.put(dp, connection);
-                    } else {
-                        if (insertPositions.get(dp).getDistance() > distance) {
-                            insertPositions.put(dp, connection);
-                        }
-                    }
-                } else {
-                    if (!travelPositions.contains(p) && !queue.containsKey(p)) {
-                        queue.put(p, distance + 1);
-                    }
+        for (ForgeDirection direction : ForgeDirection.VALID_DIRECTIONS) {
+            if (!pipeBlock.isConnected(world, position.getX(), position.getY(), position.getZ(), direction)) {
+                continue;
+            }
+            BlockPos p = position.offset(direction);
+            DirectionalPosition dp = new DirectionalPosition(p, direction.getOpposite());
+            Connection connection = new Connection(world, dp.getPos(), dp.getDirection(), distance);
+            if (!isExtracting(world, position, direction) && canInsert(world, connection)) {
+                Connection existing = insertPositions.get(dp);
+                if (existing == null || existing.getDistance() > distance) {
+                    insertPositions.put(dp, connection);
+                }
+            } else if (pipeBlock.isPipe(world, position.getX(), position.getY(), position.getZ(), direction)) {
+                if (visited.add(p)) {
+                    distances.put(p, distance);
+                    queue.add(p);
                 }
             }
         }
     }
 
-    private boolean isExtracting(Level level, BlockPos pos, Direction direction) {
-        BlockEntity te = level.getBlockEntity(pos);
-        if (te instanceof PipeTileEntity pipe) {
-            if (pipe.isExtracting(direction)) {
-                return true;
-            }
+    private boolean isExtracting(World world, BlockPos pos, ForgeDirection direction) {
+        TileEntity te = world.getTileEntity(pos.getX(), pos.getY(), pos.getZ());
+        if (te instanceof PipeTileEntity) {
+            return ((PipeTileEntity) te).isExtracting(direction);
         }
         return false;
     }
 
-    public abstract boolean canInsert(Level level, Connection connection);
+    public abstract boolean canInsert(World world, Connection connection);
 
     @Override
-    public void tick() {
+    public boolean shouldRefresh(Block oldBlock, Block newBlock, int oldMeta, int newMeta, World world, int x, int y,
+        int z) {
+        return oldBlock != newBlock || newMeta == 0;
+    }
+
+    @Override
+    public void updateEntity() {
         if (invalidateCountdown >= 0) {
             invalidateCountdown--;
             if (invalidateCountdown <= 0) {
                 connectionCache = null;
+                extractingConnectionCache = null;
             }
         }
     }
 
-    public boolean isExtracting(Direction side) {
-        return extractingSides[side.get3DDataValue()];
+    public boolean isExtracting(ForgeDirection side) {
+        if (side == ForgeDirection.UNKNOWN) {
+            return false;
+        }
+        return extractingSides[side.ordinal()];
     }
 
     public boolean isExtracting() {
@@ -270,130 +291,107 @@ public abstract class PipeTileEntity extends BlockEntity implements ITickableBlo
         return false;
     }
 
-    public void setExtracting(Direction side, boolean extracting) {
-        extractingSides[side.get3DDataValue()] = extracting;
+    public void setExtracting(ForgeDirection side, boolean extracting) {
+        if (side == ForgeDirection.UNKNOWN) {
+            return;
+        }
+        extractingSides[side.ordinal()] = extracting;
         extractingConnectionCache = null;
-        setChanged();
+        connectionCache = null;
+        markDirty();
+        syncData();
     }
 
-    public boolean isDisconnected(Direction side) {
-        return disconnectedSides[side.get3DDataValue()];
+    public boolean isDisconnected(ForgeDirection side) {
+        if (side == ForgeDirection.UNKNOWN) {
+            return false;
+        }
+        return disconnectedSides[side.ordinal()];
     }
 
-    public void setDisconnected(Direction side, boolean disconnected) {
-        disconnectedSides[side.get3DDataValue()] = disconnected;
-        setChanged();
+    public void setDisconnected(ForgeDirection side, boolean disconnected) {
+        if (side == ForgeDirection.UNKNOWN) {
+            return;
+        }
+        disconnectedSides[side.ordinal()] = disconnected;
+        connectionCache = null;
+        markDirty();
+        syncData();
     }
 
     @Override
-    protected void loadAdditional(ValueInput valueInput) {
-        super.loadAdditional(valueInput);
-        extractingSides = new boolean[Direction.values().length];
-        CompoundTag tag = ValueInputOutputUtils.getTag(valueInput);
-        Optional<ListTag> extractingList = tag.getList("ExtractingSides");
-        if (extractingList.isPresent()) {
-            if (extractingList.get().size() >= extractingSides.length) {
-                for (int i = 0; i < extractingSides.length; i++) {
-                    Optional<Byte> optionalByte = extractingList.get().get(i).asByte();
-                    if (optionalByte.isPresent()) {
-                        extractingSides[i] = optionalByte.get() != (byte) 0;
-                    }
-                }
-            }
+    public void readFromNBT(NBTTagCompound tag) {
+        super.readFromNBT(tag);
+        extractingSides = new boolean[6];
+        byte[] extBytes = tag.getByteArray("ExtractingSides");
+        for (int i = 0; i < Math.min(extBytes.length, 6); i++) {
+            extractingSides[i] = extBytes[i] != 0;
         }
 
-
-        disconnectedSides = new boolean[Direction.values().length];
-        Optional<ListTag> disconnectedList = tag.getList("DisconnectedSides");
-        if (disconnectedList.isPresent()) {
-            if (disconnectedList.get().size() >= disconnectedSides.length) {
-                for (int i = 0; i < disconnectedSides.length; i++) {
-                    Optional<Byte> optionalByte = disconnectedList.get().get(i).asByte();
-                    if (optionalByte.isPresent()) {
-                        disconnectedSides[i] = optionalByte.get() != (byte) 0;
-                    }
-                }
-            }
+        disconnectedSides = new boolean[6];
+        byte[] discBytes = tag.getByteArray("DisconnectedSides");
+        for (int i = 0; i < Math.min(discBytes.length, 6); i++) {
+            disconnectedSides[i] = discBytes[i] != 0;
         }
         invalidateCountdown = 10;
     }
 
     @Override
-    protected void saveAdditional(ValueOutput valueOutput) {
-        super.saveAdditional(valueOutput);
-
-        CompoundTag tag = new CompoundTag();
-        ListTag extractingList = new ListTag();
-        for (boolean extractingSide : extractingSides) {
-            extractingList.add(ByteTag.valueOf(extractingSide));
+    public void writeToNBT(NBTTagCompound tag) {
+        super.writeToNBT(tag);
+        byte[] extBytes = new byte[6];
+        for (int i = 0; i < 6; i++) {
+            extBytes[i] = (byte) (extractingSides[i] ? 1 : 0);
         }
-        tag.put("ExtractingSides", extractingList);
+        tag.setByteArray("ExtractingSides", extBytes);
 
-        ListTag disconnectedList = new ListTag();
-        for (boolean disconnected : disconnectedSides) {
-            disconnectedList.add(ByteTag.valueOf(disconnected));
+        byte[] discBytes = new byte[6];
+        for (int i = 0; i < 6; i++) {
+            discBytes[i] = (byte) (disconnectedSides[i] ? 1 : 0);
         }
-        tag.put("DisconnectedSides", disconnectedList);
-
-        valueOutput.store(tag);
+        tag.setByteArray("DisconnectedSides", discBytes);
     }
 
     @Override
-    public Packet<ClientGamePacketListener> getUpdatePacket() {
-        return ClientboundBlockEntityDataPacket.create(this);
+    public Packet getDescriptionPacket() {
+        NBTTagCompound tag = new NBTTagCompound();
+        writeToNBT(tag);
+        return new S35PacketUpdateTileEntity(xCoord, yCoord, zCoord, 1, tag);
     }
 
-    public void syncData(ServerPlayer player) {
-        player.connection.send(getUpdatePacket());
+    @Override
+    public void onDataPacket(NetworkManager net, S35PacketUpdateTileEntity pkt) {
+        readFromNBT(pkt.func_148857_g());
+        if (worldObj != null) {
+            worldObj.markBlockForUpdate(xCoord, yCoord, zCoord);
+        }
     }
 
     public void syncData() {
-        if (level == null || level.isClientSide()) {
-            return;
+        if (worldObj != null && !worldObj.isRemote) {
+            worldObj.markBlockForUpdate(xCoord, yCoord, zCoord);
         }
-        LevelChunk chunk = level.getChunkAt(getBlockPos());
-        ((ServerChunkCache) level.getChunkSource()).chunkMap.getPlayers(chunk.getPos(), false).forEach(e -> e.connection.send(getUpdatePacket()));
-    }
-
-    @Override
-    public CompoundTag getUpdateTag(HolderLookup.Provider provider) {
-        CompoundTag updateTag = super.getUpdateTag(provider);
-        TagValueOutput valueOutput = ValueInputOutputUtils.createValueOutput(this, provider);
-        saveAdditional(valueOutput);
-        updateTag.merge(ValueInputOutputUtils.toTag(valueOutput));
-        return updateTag;
     }
 
     public static class Connection {
+
+        private final World world;
         private final BlockPos pos;
-        private final Direction direction;
+        private final ForgeDirection direction;
         private final int distance;
-        private BlockCapabilityCache<ResourceHandler<ItemResource>, Direction> itemHandler;
-        private BlockCapabilityCache<EnergyHandler, Direction> energyHandler;
-        private BlockCapabilityCache<ResourceHandler<FluidResource>, Direction> fluidHandler;
 
-        private Optional<BlockCapabilityCache<IChemicalHandler, Direction>> chemicalHandler;
-
-        public Connection(ServerLevel level, BlockPos pos, Direction direction, int distance) {
+        public Connection(World world, BlockPos pos, ForgeDirection direction, int distance) {
+            this.world = world;
             this.pos = pos;
             this.direction = direction;
             this.distance = distance;
-
-            itemHandler = BlockCapabilityCache.create(Capabilities.Item.BLOCK, level, pos, direction);
-            energyHandler = BlockCapabilityCache.create(Capabilities.Energy.BLOCK, level, pos, direction);
-            fluidHandler = BlockCapabilityCache.create(Capabilities.Fluid.BLOCK, level, pos, direction);
-            if (MekanismUtils.isMekanismInstalled()) {
-                chemicalHandler = Optional.of(BlockCapabilityCache.create(ModCapabilities.CHEMICAL_HANDLER_CAPABILITY, level, pos, direction));
-            } else {
-                chemicalHandler = Optional.empty();
-            }
         }
 
         public BlockPos getPos() {
             return pos;
         }
 
-        public Direction getDirection() {
+        public ForgeDirection getDirection() {
             return direction;
         }
 
@@ -401,52 +399,46 @@ public abstract class PipeTileEntity extends BlockEntity implements ITickableBlo
             return distance;
         }
 
-        @Override
-        public String toString() {
-            return "Connection{" +
-                    "pos=" + pos +
-                    ", direction=" + direction +
-                    ", distance=" + distance +
-                    '}';
-        }
-
         @Nullable
-        public ResourceHandler<ItemResource> getItemHandler() {
-            return itemHandler.getCapability();
-        }
-
-        @Nullable
-        public EnergyHandler getEnergyHandler() {
-            return energyHandler.getCapability();
-        }
-
-        @Nullable
-        public ResourceHandler<FluidResource> getFluidHandler() {
-            return fluidHandler.getCapability();
-        }
-
-        @Nullable
-        public IChemicalHandler getChemicalHandler() {
-            return chemicalHandler.map(BlockCapabilityCache::getCapability).orElse(null);
-        }
-
-        @Nullable
-        public <T> T getCapability(BlockCapability<T, Direction> capability) {
-            if (capability == Capabilities.Item.BLOCK) {
-                return (T) getItemHandler();
-            } else if (capability == Capabilities.Energy.BLOCK) {
-                return (T) getEnergyHandler();
-            } else if (capability == Capabilities.Fluid.BLOCK) {
-                return (T) getFluidHandler();
-            }
-            if (!MekanismUtils.isMekanismInstalled()) {
+        public TileEntity getTileEntity() {
+            if (!world.blockExists(pos.getX(), pos.getY(), pos.getZ())) {
                 return null;
             }
-            if (capability == ModCapabilities.CHEMICAL_HANDLER_CAPABILITY) {
-                return (T) getChemicalHandler();
+            return world.getTileEntity(pos.getX(), pos.getY(), pos.getZ());
+        }
+
+        @Nullable
+        public IInventory getItemInventory() {
+            if (!world.blockExists(pos.getX(), pos.getY(), pos.getZ())) {
+                return null;
+            }
+            TileEntity te = world.getTileEntity(pos.getX(), pos.getY(), pos.getZ());
+            if (te instanceof PipeTileEntity) {
+                return null;
+            }
+            return InventoryUtils.getInventory(world, pos.getX(), pos.getY(), pos.getZ());
+        }
+
+        @Nullable
+        public IFluidHandler getFluidHandler() {
+            TileEntity te = getTileEntity();
+            if (te instanceof IFluidHandler && !(te instanceof PipeTileEntity)) {
+                return (IFluidHandler) te;
             }
             return null;
         }
-    }
 
+        public boolean isEnergyReceiver() {
+            TileEntity te = getTileEntity();
+            if (te == null || te instanceof PipeTileEntity) {
+                return false;
+            }
+            return RfUtils.isEnergyReceiver(te, direction);
+        }
+
+        @Override
+        public String toString() {
+            return "Connection{pos=" + pos + ", direction=" + direction + ", distance=" + distance + '}';
+        }
+    }
 }

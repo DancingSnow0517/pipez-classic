@@ -1,66 +1,45 @@
 package de.maxhenkel.pipez;
 
-import de.maxhenkel.corelib.CommonRegistry;
-import de.maxhenkel.pipez.blocks.ModBlocks;
-import de.maxhenkel.pipez.blocks.tileentity.ModTileEntities;
-import de.maxhenkel.pipez.events.BlockEvents;
-import de.maxhenkel.pipez.gui.Containers;
-import de.maxhenkel.pipez.items.ModItems;
-import de.maxhenkel.pipez.net.*;
-import de.maxhenkel.pipez.recipes.ModRecipes;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.fml.common.Mod;
-import net.neoforged.fml.config.ModConfig;
-import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
-import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-@Mod(PipezMod.MODID)
-@EventBusSubscriber(modid = PipezMod.MODID)
+import cpw.mods.fml.common.Mod;
+import cpw.mods.fml.common.SidedProxy;
+import cpw.mods.fml.common.event.FMLInitializationEvent;
+import cpw.mods.fml.common.event.FMLPostInitializationEvent;
+import cpw.mods.fml.common.event.FMLPreInitializationEvent;
+
+@Mod(
+    modid = PipezMod.MODID,
+    version = Tags.VERSION,
+    name = "Pipez",
+    acceptedMinecraftVersions = "[1.7.10]",
+    dependencies = "after:gregtech;after:etfuturum")
 public class PipezMod {
 
     public static final String MODID = "pipez";
-
     public static final Logger LOGGER = LogManager.getLogger(MODID);
 
-    public static ServerConfig SERVER_CONFIG;
-    public static ClientConfig CLIENT_CONFIG;
+    @Mod.Instance(MODID)
+    public static PipezMod instance;
 
-    public PipezMod(IEventBus eventBus) {
-        //TODO Add back
-        //eventBus.addListener(IMC::enqueueIMC);
+    @SidedProxy(clientSide = "de.maxhenkel.pipez.ClientProxy", serverSide = "de.maxhenkel.pipez.CommonProxy")
+    public static CommonProxy proxy;
 
-        SERVER_CONFIG = CommonRegistry.registerConfig(MODID, ModConfig.Type.SYNCED, ServerConfig.class);
-        CLIENT_CONFIG = CommonRegistry.registerConfig(MODID, ModConfig.Type.CLIENT, ClientConfig.class);
+    public static ServerConfig SERVER_CONFIG = new ServerConfig();
 
-        ModBlocks.init(eventBus);
-        ModItems.init(eventBus);
-        ModRecipes.init(eventBus);
-        Containers.init(eventBus);
-        ModTileEntities.init(eventBus);
-        ModCreativeTabs.init(eventBus);
+    @Mod.EventHandler
+    public void preInit(FMLPreInitializationEvent event) {
+        proxy.preInit(event);
     }
 
-    @SubscribeEvent
-    static void commonSetup(FMLCommonSetupEvent event) {
-        NeoForge.EVENT_BUS.register(new BlockEvents());
+    @Mod.EventHandler
+    public void init(FMLInitializationEvent event) {
+        proxy.init(event);
     }
 
-    @SubscribeEvent
-    static void onRegisterPayloadHandler(RegisterPayloadHandlersEvent event) {
-        PayloadRegistrar registrar = event.registrar(MODID).versioned("1");
-        CommonRegistry.registerMessage(registrar, CycleDistributionMessage.class);
-        CommonRegistry.registerMessage(registrar, CycleRedstoneModeMessage.class);
-        CommonRegistry.registerMessage(registrar, CycleFilterModeMessage.class);
-        CommonRegistry.registerMessage(registrar, UpdateFilterMessage.class);
-        CommonRegistry.registerMessage(registrar, RemoveFilterMessage.class);
-        CommonRegistry.registerMessage(registrar, EditFilterMessage.class);
-        CommonRegistry.registerMessage(registrar, OpenExtractMessage.class);
+    @Mod.EventHandler
+    public void postInit(FMLPostInitializationEvent event) {
+        proxy.postInit(event);
     }
-
 }

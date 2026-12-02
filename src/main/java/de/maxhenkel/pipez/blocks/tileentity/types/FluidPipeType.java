@@ -1,41 +1,43 @@
 package de.maxhenkel.pipez.blocks.tileentity.types;
 
-import de.maxhenkel.pipez.*;
+import java.util.ArrayList;
+import java.util.List;
+
+import javax.annotation.Nullable;
+
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.StatCollector;
+import net.minecraftforge.common.util.ForgeDirection;
+import net.minecraftforge.fluids.Fluid;
+import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.fluids.FluidTankInfo;
+import net.minecraftforge.fluids.IFluidHandler;
+
+import de.maxhenkel.pipez.Filter;
+import de.maxhenkel.pipez.FluidFilter;
+import de.maxhenkel.pipez.PipezMod;
+import de.maxhenkel.pipez.Upgrade;
 import de.maxhenkel.pipez.blocks.ModBlocks;
 import de.maxhenkel.pipez.blocks.tileentity.PipeLogicTileEntity;
 import de.maxhenkel.pipez.blocks.tileentity.PipeTileEntity;
 import de.maxhenkel.pipez.blocks.tileentity.UpgradeTileEntity;
-import de.maxhenkel.pipez.datacomponents.FluidData;
-import de.maxhenkel.pipez.items.ModItems;
-import de.maxhenkel.pipez.utils.ComponentUtils;
-import net.minecraft.core.Direction;
-import net.minecraft.core.HolderLookup;
-import net.minecraft.core.component.DataComponentType;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.chat.Component;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.material.Fluid;
-import net.neoforged.neoforge.capabilities.BlockCapability;
-import net.neoforged.neoforge.capabilities.Capabilities;
-import net.neoforged.neoforge.transfer.ResourceHandler;
-import net.neoforged.neoforge.transfer.ResourceHandlerUtil;
-import net.neoforged.neoforge.transfer.fluid.FluidResource;
+import de.maxhenkel.pipez.utils.NbtCompareUtils;
 
-import javax.annotation.Nullable;
-import java.util.Collections;
-import java.util.List;
-import java.util.stream.Collectors;
-
-public class FluidPipeType extends PipeType<Fluid, FluidData> {
+public class FluidPipeType extends PipeType<Fluid> {
 
     public static final FluidPipeType INSTANCE = new FluidPipeType();
 
     @Override
-    public BlockCapability<?, Direction> getCapability() {
-        return Capabilities.Fluid.BLOCK;
+    public String getKey() {
+        return "Fluid";
     }
 
-    @Nullable
+    @Override
+    public boolean canInsert(PipeTileEntity.Connection connection) {
+        return connection.getFluidHandler() != null;
+    }
+
     @Override
     public Filter<?, Fluid> createFilter() {
         return new FluidFilter();
@@ -48,17 +50,17 @@ public class FluidPipeType extends PipeType<Fluid, FluidData> {
 
     @Override
     public ItemStack getIcon() {
-        return new ItemStack(ModBlocks.FLUID_PIPE.get());
+        return new ItemStack(ModBlocks.FLUID_PIPE);
     }
 
     @Override
-    public Component getTransferText(@Nullable Upgrade upgrade) {
-        return Component.translatable("tooltip.pipez.rate.fluid", getRate(upgrade));
+    public String getTransferText(@Nullable Upgrade upgrade) {
+        return StatCollector.translateToLocalFormatted("tooltip.pipez.rate.fluid", getRate(upgrade));
     }
 
     @Override
     public void tick(PipeLogicTileEntity tileEntity) {
-        for (Direction side : Direction.values()) {
+        for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
             if (!tileEntity.isExtracting(side)) {
                 continue;
             }
@@ -69,22 +71,22 @@ public class FluidPipeType extends PipeType<Fluid, FluidData> {
             if (extractingConnection == null) {
                 continue;
             }
-            ResourceHandler<FluidResource> fluidHandler = extractingConnection.getFluidHandler();
+            IFluidHandler fluidHandler = extractingConnection.getFluidHandler();
             if (fluidHandler == null) {
                 continue;
             }
 
             List<PipeTileEntity.Connection> connections = tileEntity.getSortedConnections(side, this);
-
-            if (tileEntity.getDistribution(side, this).equals(UpgradeTileEntity.Distribution.ROUND_ROBIN)) {
-                insertEqually(tileEntity, side, connections, fluidHandler);
+            if (tileEntity.getDistribution(side, this) == UpgradeTileEntity.Distribution.ROUND_ROBIN) {
+                insertEqually(tileEntity, side, extractingConnection.getDirection(), connections, fluidHandler);
             } else {
-                insertOrdered(tileEntity, side, connections, fluidHandler);
+                insertOrdered(tileEntity, side, extractingConnection.getDirection(), connections, fluidHandler);
             }
         }
     }
 
-    protected void insertEqually(PipeLogicTileEntity tileEntity, Direction side, List<PipeTileEntity.Connection> connections, ResourceHandler<FluidResource> fluidHandler) {
+    protected void insertEqually(PipeLogicTileEntity tileEntity, ForgeDirection side, ForgeDirection sourceSide,
+        List<PipeTileEntity.Connection> connections, IFluidHandler source) {
         if (connections.isEmpty()) {
             return;
         }
@@ -92,14 +94,17 @@ public class FluidPipeType extends PipeType<Fluid, FluidData> {
         int mbToTransfer = completeAmount;
         boolean[] connectionsFull = new boolean[connections.size()];
         int p = tileEntity.getRoundRobinIndex(side, this) % connections.size();
+        boolean blacklist = tileEntity.getFilterMode(side, this) == UpgradeTileEntity.FilterMode.BLACKLIST;
+        List<Filter<?, ?>> filters = tileEntity.getFilters(side, this);
+
         while (mbToTransfer > 0 && hasNotInserted(connectionsFull)) {
             PipeTileEntity.Connection connection = connections.get(p);
-            ResourceHandler<FluidResource> destination = connection.getFluidHandler();
+            IFluidHandler destination = connection.getFluidHandler();
             boolean hasInserted = false;
             if (destination != null && !connectionsFull[p]) {
-                int moved = ResourceHandlerUtil.move(fluidHandler, destination, resource -> {
-                    return canInsert(tileEntity.getLevel().registryAccess(), connection, resource, tileEntity.getFilters(side, this)) != tileEntity.getFilterMode(side, this).equals(UpgradeTileEntity.FilterMode.BLACKLIST);
-                }, Math.min(Math.max(completeAmount / getConnectionsNotFullCount(connectionsFull), 1), mbToTransfer), null);
+                int maxMove = Math
+                    .min(Math.max(completeAmount / getConnectionsNotFullCount(connectionsFull), 1), mbToTransfer);
+                int moved = transferFluid(source, sourceSide, destination, connection, filters, blacklist, maxMove);
                 if (moved > 0) {
                     mbToTransfer -= moved;
                     hasInserted = true;
@@ -114,69 +119,159 @@ public class FluidPipeType extends PipeType<Fluid, FluidData> {
         tileEntity.setRoundRobinIndex(side, this, p);
     }
 
-    protected void insertOrdered(PipeLogicTileEntity tileEntity, Direction side, List<PipeTileEntity.Connection> connections, ResourceHandler<FluidResource> fluidHandler) {
+    protected void insertOrdered(PipeLogicTileEntity tileEntity, ForgeDirection side, ForgeDirection sourceSide,
+        List<PipeTileEntity.Connection> connections, IFluidHandler source) {
         int mbToTransfer = getRate(tileEntity, side);
+        boolean blacklist = tileEntity.getFilterMode(side, this) == UpgradeTileEntity.FilterMode.BLACKLIST;
+        List<Filter<?, ?>> filters = tileEntity.getFilters(side, this);
 
         for (PipeTileEntity.Connection connection : connections) {
-            ResourceHandler<FluidResource> destination = connection.getFluidHandler();
+            IFluidHandler destination = connection.getFluidHandler();
             if (destination == null) {
                 continue;
             }
-
-            int moved = ResourceHandlerUtil.move(fluidHandler, destination, resource -> {
-                return canInsert(tileEntity.getLevel().registryAccess(), connection, resource, tileEntity.getFilters(side, this)) != tileEntity.getFilterMode(side, this).equals(UpgradeTileEntity.FilterMode.BLACKLIST);
-            }, mbToTransfer, null);
+            int moved = transferFluid(source, sourceSide, destination, connection, filters, blacklist, mbToTransfer);
             mbToTransfer -= moved;
-
             if (mbToTransfer <= 0) {
                 break;
             }
         }
     }
 
-    private boolean canInsert(HolderLookup.Provider provider, PipeTileEntity.Connection connection, FluidResource resource, List<Filter<?, ?>> filters) {
-        for (Filter<?, Fluid> filter : filters.stream().map(filter -> (Filter<?, Fluid>) filter).filter(Filter::isInvert).filter(f -> matchesConnection(connection, f)).collect(Collectors.toList())) {
-            if (matches(provider, filter, resource)) {
+    private int transferFluid(IFluidHandler source, ForgeDirection sourceSide, IFluidHandler destination,
+        PipeTileEntity.Connection destConnection, List<Filter<?, ?>> filters, boolean blacklist, int maxAmount) {
+        if (maxAmount <= 0) {
+            return 0;
+        }
+        ForgeDirection destSide = destConnection.getDirection();
+        FluidTankInfo[] tankInfos = source.getTankInfo(sourceSide);
+        if (tankInfos != null && tankInfos.length > 0) {
+            for (FluidTankInfo info : tankInfos) {
+                if (info == null || info.fluid == null || info.fluid.amount <= 0) {
+                    continue;
+                }
+                FluidStack candidate = new FluidStack(info.fluid, Math.min(info.fluid.amount, maxAmount));
+                int moved = tryTransferCandidate(
+                    source,
+                    sourceSide,
+                    destination,
+                    destSide,
+                    destConnection,
+                    filters,
+                    blacklist,
+                    candidate);
+                if (moved > 0) {
+                    return moved;
+                }
+            }
+            return 0;
+        }
+
+        FluidStack drainedSim = source.drain(sourceSide, maxAmount, false);
+        if (drainedSim == null || drainedSim.amount <= 0) {
+            return 0;
+        }
+        return tryTransferCandidate(
+            source,
+            sourceSide,
+            destination,
+            destSide,
+            destConnection,
+            filters,
+            blacklist,
+            drainedSim);
+    }
+
+    private int tryTransferCandidate(IFluidHandler source, ForgeDirection sourceSide, IFluidHandler destination,
+        ForgeDirection destSide, PipeTileEntity.Connection destConnection, List<Filter<?, ?>> filters,
+        boolean blacklist, FluidStack candidate) {
+        if (candidate.getFluid() == null) {
+            return 0;
+        }
+        if (!source.canDrain(sourceSide, candidate.getFluid())) {
+            return 0;
+        }
+        if (canInsert(destConnection, candidate, filters) == blacklist) {
+            return 0;
+        }
+        if (!destination.canFill(destSide, candidate.getFluid())) {
+            return 0;
+        }
+        FluidStack drainedSim = source.drain(sourceSide, candidate, false);
+        if (drainedSim == null || drainedSim.amount <= 0) {
+            return 0;
+        }
+        int acceptedSim = destination.fill(destSide, drainedSim, false);
+        if (acceptedSim <= 0) {
+            return 0;
+        }
+        FluidStack toDrain = new FluidStack(drainedSim, acceptedSim);
+        FluidStack actuallyDrained = source.drain(sourceSide, toDrain, true);
+        if (actuallyDrained == null || actuallyDrained.amount <= 0) {
+            return 0;
+        }
+        return destination.fill(destSide, actuallyDrained, true);
+    }
+
+    @SuppressWarnings("unchecked")
+    private boolean canInsert(PipeTileEntity.Connection connection, FluidStack stack, List<Filter<?, ?>> filters) {
+        List<Filter<?, Fluid>> inverted = new ArrayList<>();
+        List<Filter<?, Fluid>> regular = new ArrayList<>();
+        for (Filter<?, ?> raw : filters) {
+            Filter<?, Fluid> f = (Filter<?, Fluid>) raw;
+            if (!matchesConnection(connection, f)) {
+                continue;
+            }
+            if (f.isInvert()) {
+                inverted.add(f);
+            } else {
+                regular.add(f);
+            }
+        }
+        for (Filter<?, Fluid> filter : inverted) {
+            if (matches(filter, stack)) {
                 return false;
             }
         }
-        List<Filter<?, Fluid>> collect = filters.stream().map(filter -> (Filter<?, Fluid>) filter).filter(f -> !f.isInvert()).filter(f -> matchesConnection(connection, f)).collect(Collectors.toList());
-        if (collect.isEmpty()) {
+        if (regular.isEmpty()) {
             return true;
         }
-        for (Filter<?, Fluid> filter : collect) {
-            if (matches(provider, filter, resource)) {
+        for (Filter<?, Fluid> filter : regular) {
+            if (matches(filter, stack)) {
                 return true;
             }
         }
         return false;
     }
 
-    private boolean matches(HolderLookup.Provider provider, Filter<?, Fluid> filter, FluidResource resource) {
-        CompoundTag metadata = filter.getMetadata();
+    private boolean matches(Filter<?, Fluid> filter, FluidStack stack) {
+        NBTTagCompound metadata = filter.getMetadata();
         if (metadata == null) {
-            return filter.getTag() == null || filter.getTag().contains(resource.getFluid());
+            return filter.getTag() == null || filter.getTag()
+                .contains(stack.getFluid());
         }
-        CompoundTag stackNBT = ComponentUtils.getTag(provider, resource.toStack(1));
+        NBTTagCompound stackNBT = stack.tag;
         if (filter.isExactMetadata()) {
-            if (deepExactCompare(metadata, stackNBT)) {
-                return filter.getTag() == null || filter.getTag().contains(resource.getFluid());
-            } else {
-                return false;
+            NBTTagCompound compareTarget = stackNBT != null ? stackNBT : new NBTTagCompound();
+            if (NbtCompareUtils.deepExactCompare(metadata, compareTarget)) {
+                return filter.getTag() == null || filter.getTag()
+                    .contains(stack.getFluid());
             }
+            return false;
         } else {
-            if (stackNBT.isEmpty()) {
-                return metadata.size() <= 0;
+            if (stackNBT == null || stackNBT.hasNoTags()) {
+                return metadata.hasNoTags();
             }
-            if (!deepFuzzyCompare(metadata, stackNBT)) {
+            if (!NbtCompareUtils.deepFuzzyCompare(metadata, stackNBT)) {
                 return false;
             }
-            return filter.getTag() == null || filter.getTag().contains(resource.getFluid());
+            return filter.getTag() == null || filter.getTag()
+                .contains(stack.getFluid());
         }
     }
 
-    private boolean hasNotInserted(boolean[] inventoriesFull) {
-        for (boolean b : inventoriesFull) {
+    private boolean hasNotInserted(boolean[] connectionsFull) {
+        for (boolean b : connectionsFull) {
             if (!b) {
                 return true;
             }
@@ -187,33 +282,20 @@ public class FluidPipeType extends PipeType<Fluid, FluidData> {
     @Override
     public int getRate(@Nullable Upgrade upgrade) {
         if (upgrade == null) {
-            return PipezMod.SERVER_CONFIG.fluidPipeAmount.get();
+            return PipezMod.SERVER_CONFIG.fluidPipeAmount;
         }
         switch (upgrade) {
             case BASIC:
-                return PipezMod.SERVER_CONFIG.fluidPipeAmountBasic.get();
+                return PipezMod.SERVER_CONFIG.fluidPipeAmountBasic;
             case IMPROVED:
-                return PipezMod.SERVER_CONFIG.fluidPipeAmountImproved.get();
+                return PipezMod.SERVER_CONFIG.fluidPipeAmountImproved;
             case ADVANCED:
-                return PipezMod.SERVER_CONFIG.fluidPipeAmountAdvanced.get();
+                return PipezMod.SERVER_CONFIG.fluidPipeAmountAdvanced;
             case ULTIMATE:
-                return PipezMod.SERVER_CONFIG.fluidPipeAmountUltimate.get();
+                return PipezMod.SERVER_CONFIG.fluidPipeAmountUltimate;
             case INFINITY:
             default:
                 return Integer.MAX_VALUE;
         }
     }
-
-    @Override
-    public DataComponentType<FluidData> getDataComponentType() {
-        return ModItems.FLUID_DATA_COMPONENT.get();
-    }
-
-    private static final FluidData DEFAULT = new FluidData(UpgradeTileEntity.FilterMode.WHITELIST, UpgradeTileEntity.RedstoneMode.IGNORED, UpgradeTileEntity.Distribution.ROUND_ROBIN, Collections.emptyList());
-
-    @Override
-    public FluidData defaultData() {
-        return DEFAULT;
-    }
-
 }

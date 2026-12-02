@@ -1,47 +1,56 @@
 package de.maxhenkel.pipez;
 
-import com.mojang.serialization.Codec;
-import com.mojang.serialization.codecs.RecordCodecBuilder;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
-import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraftforge.common.util.ForgeDirection;
+
+import io.netty.buffer.ByteBuf;
 
 public class DirectionalPosition {
 
-    public static final Codec<DirectionalPosition> CODEC = RecordCodecBuilder.create(i -> {
-        return i.group(
-                BlockPos.CODEC.fieldOf("position").forGetter(DirectionalPosition::getPos),
-                Direction.CODEC.fieldOf("direction").forGetter(DirectionalPosition::getDirection)
-        ).apply(i, DirectionalPosition::new);
-    });
+    private final BlockPos pos;
+    private final ForgeDirection direction;
 
-    public static final StreamCodec<RegistryFriendlyByteBuf, DirectionalPosition> STREAM_CODEC = StreamCodec.composite(
-            BlockPos.STREAM_CODEC,
-            DirectionalPosition::getPos,
-            Direction.STREAM_CODEC,
-            DirectionalPosition::getDirection,
-            DirectionalPosition::new
-    );
-
-    private BlockPos pos;
-    private Direction direction;
-
-    public DirectionalPosition(BlockPos pos, Direction direction) {
+    public DirectionalPosition(BlockPos pos, ForgeDirection direction) {
         this.pos = pos;
         this.direction = direction;
     }
 
-    public DirectionalPosition() {
-
+    public DirectionalPosition(int x, int y, int z, ForgeDirection direction) {
+        this(new BlockPos(x, y, z), direction);
     }
 
     public BlockPos getPos() {
         return pos;
     }
 
-    public Direction getDirection() {
+    public ForgeDirection getDirection() {
         return direction;
+    }
+
+    public NBTTagCompound writeToNBT() {
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setInteger("X", pos.getX());
+        tag.setInteger("Y", pos.getY());
+        tag.setInteger("Z", pos.getZ());
+        tag.setByte("Direction", (byte) direction.ordinal());
+        return tag;
+    }
+
+    public static DirectionalPosition readFromNBT(NBTTagCompound tag) {
+        BlockPos pos = new BlockPos(tag.getInteger("X"), tag.getInteger("Y"), tag.getInteger("Z"));
+        ForgeDirection dir = ForgeDirection.getOrientation(tag.getByte("Direction"));
+        return new DirectionalPosition(pos, dir);
+    }
+
+    public void toBytes(ByteBuf buf) {
+        pos.toBytes(buf);
+        buf.writeByte(direction.ordinal());
+    }
+
+    public static DirectionalPosition fromBytes(ByteBuf buf) {
+        BlockPos pos = BlockPos.fromBytes(buf);
+        ForgeDirection dir = ForgeDirection.getOrientation(buf.readByte());
+        return new DirectionalPosition(pos, dir);
     }
 
     @Override
@@ -49,14 +58,11 @@ public class DirectionalPosition {
         if (this == o) {
             return true;
         }
-        if (o == null || getClass() != o.getClass()) {
+        if (!(o instanceof DirectionalPosition)) {
             return false;
         }
         DirectionalPosition that = (DirectionalPosition) o;
-        if (!pos.equals(that.pos)) {
-            return false;
-        }
-        return direction == that.direction;
+        return pos.equals(that.pos) && direction == that.direction;
     }
 
     @Override

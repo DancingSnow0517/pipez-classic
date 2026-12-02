@@ -1,35 +1,32 @@
 package de.maxhenkel.pipez.blocks.tileentity.types;
 
+import java.util.ArrayList;
+import java.util.List;
+
+import javax.annotation.Nullable;
+
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
+import net.minecraftforge.common.util.ForgeDirection;
+
 import de.maxhenkel.pipez.DirectionalPosition;
 import de.maxhenkel.pipez.Filter;
 import de.maxhenkel.pipez.Upgrade;
 import de.maxhenkel.pipez.blocks.tileentity.PipeLogicTileEntity;
 import de.maxhenkel.pipez.blocks.tileentity.PipeTileEntity;
 import de.maxhenkel.pipez.blocks.tileentity.UpgradeTileEntity;
-import de.maxhenkel.pipez.datacomponents.AbstractPipeTypeData;
 import de.maxhenkel.pipez.items.UpgradeItem;
-import net.minecraft.core.Direction;
-import net.minecraft.core.component.DataComponentType;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.Tag;
-import net.minecraft.network.chat.Component;
-import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.capabilities.BlockCapability;
 
-import javax.annotation.Nullable;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
+public abstract class PipeType<T> {
 
-public abstract class PipeType<T, D extends AbstractPipeTypeData<T>> {
+    public abstract String getKey();
 
     public abstract void tick(PipeLogicTileEntity tileEntity);
 
     public abstract int getRate(@Nullable Upgrade upgrade);
 
-    public abstract BlockCapability<?, Direction> getCapability();
+    public abstract boolean canInsert(PipeTileEntity.Connection connection);
 
     @Nullable
     public abstract Filter<?, T> createFilter();
@@ -38,7 +35,7 @@ public abstract class PipeType<T, D extends AbstractPipeTypeData<T>> {
 
     public abstract ItemStack getIcon();
 
-    public abstract Component getTransferText(@Nullable Upgrade upgrade);
+    public abstract String getTransferText(@Nullable Upgrade upgrade);
 
     public boolean hasFilter() {
         return true;
@@ -56,7 +53,7 @@ public abstract class PipeType<T, D extends AbstractPipeTypeData<T>> {
         return UpgradeTileEntity.FilterMode.WHITELIST;
     }
 
-    public int getRate(PipeLogicTileEntity tileEntity, Direction direction) {
+    public int getRate(PipeLogicTileEntity tileEntity, ForgeDirection direction) {
         return getRate(tileEntity.getUpgrade(direction));
     }
 
@@ -64,81 +61,8 @@ public abstract class PipeType<T, D extends AbstractPipeTypeData<T>> {
         if (filter.getDestination() == null) {
             return true;
         }
-        return filter.getDestination().equals(new DirectionalPosition(connection.getPos(), connection.getDirection()));
-    }
-
-    public boolean deepExactCompare(Tag meta, Tag item) {
-        if (meta instanceof CompoundTag) {
-            if (!(item instanceof CompoundTag)) {
-                return false;
-            }
-            CompoundTag c = (CompoundTag) meta;
-            CompoundTag i = (CompoundTag) item;
-            Set<String> allKeys = new HashSet<>();
-            allKeys.addAll(c.keySet());
-            allKeys.addAll(i.keySet());
-            for (String key : allKeys) {
-                if (c.contains(key)) {
-                    if (i.contains(key)) {
-                        Tag nbt = c.get(key);
-                        if (!deepExactCompare(nbt, i.get(key))) {
-                            return false;
-                        }
-                    } else {
-                        return false;
-                    }
-                } else {
-                    return false;
-                }
-            }
-            return true;
-        } else if (meta instanceof ListTag) {
-            ListTag l = (ListTag) meta;
-            if (!(item instanceof ListTag)) {
-                return false;
-            }
-            ListTag il = (ListTag) item;
-            if (!l.stream().allMatch(inbt -> il.stream().anyMatch(inbt1 -> deepExactCompare(inbt, inbt1)))) {
-                return false;
-            }
-            if (!il.stream().allMatch(inbt -> l.stream().anyMatch(inbt1 -> deepExactCompare(inbt, inbt1)))) {
-                return false;
-            }
-            return true;
-        } else {
-            return meta != null && meta.equals(item);
-        }
-    }
-
-    public boolean deepFuzzyCompare(Tag meta, Tag item) {
-        if (meta instanceof CompoundTag) {
-            if (!(item instanceof CompoundTag)) {
-                return false;
-            }
-            CompoundTag c = (CompoundTag) meta;
-            CompoundTag i = (CompoundTag) item;
-            for (String key : c.keySet()) {
-                Tag nbt = c.get(key);
-                Tag iNbt = i.get(key);
-                if (nbt != null && iNbt != null && iNbt.getId() == nbt.getId()) {
-                    if (!deepFuzzyCompare(nbt, iNbt)) {
-                        return false;
-                    }
-                } else {
-                    return false;
-                }
-            }
-            return true;
-        } else if (meta instanceof ListTag) {
-            ListTag l = (ListTag) meta;
-            if (!(item instanceof ListTag)) {
-                return false;
-            }
-            ListTag il = (ListTag) item;
-            return l.stream().allMatch(inbt -> il.stream().anyMatch(inbt1 -> deepFuzzyCompare(inbt, inbt1)));
-        } else {
-            return meta != null && meta.equals(item);
-        }
+        return filter.getDestination()
+            .equals(new DirectionalPosition(connection.getPos(), connection.getDirection()));
     }
 
     public static int getConnectionsNotFullCount(boolean[] connections) {
@@ -151,28 +75,35 @@ public abstract class PipeType<T, D extends AbstractPipeTypeData<T>> {
         return count;
     }
 
-    public BlockCapability<?, Direction>[] getCapabilities() {
-        return new BlockCapability[]{getCapability()};
+    @Nullable
+    protected Upgrade getUpgrade(@Nullable ItemStack stack) {
+        if (stack == null || !(stack.getItem() instanceof UpgradeItem)) {
+            return null;
+        }
+        return ((UpgradeItem) stack.getItem()).getTier();
     }
 
-    public abstract DataComponentType<D> getDataComponentType();
-
-    public abstract D defaultData();
-
-    private D getOrDefault(ItemStack stack) {
-        D data = stack.get(getDataComponentType());
-        if (data == null) {
-            data = defaultData();
+    protected NBTTagCompound getOrCreateTypeTag(ItemStack stack) {
+        NBTTagCompound root = stack.getTagCompound();
+        if (root == null) {
+            root = new NBTTagCompound();
+            stack.setTagCompound(root);
         }
-        return data;
+        if (!root.hasKey(getKey(), 10)) {
+            root.setTag(getKey(), new NBTTagCompound());
+        }
+        return root.getCompoundTag(getKey());
     }
 
     @Nullable
-    private Upgrade getUpgrade(ItemStack stack) {
-        if (!(stack.getItem() instanceof UpgradeItem upgradeItem)) {
+    protected NBTTagCompound getTypeTag(@Nullable ItemStack stack) {
+        if (stack == null || stack.getTagCompound() == null
+            || !stack.getTagCompound()
+                .hasKey(getKey(), 10)) {
             return null;
         }
-        return upgradeItem.getTier();
+        return stack.getTagCompound()
+            .getCompoundTag(getKey());
     }
 
     public List<Filter<?, ?>> getFilters(ItemStack stack) {
@@ -180,15 +111,33 @@ public abstract class PipeType<T, D extends AbstractPipeTypeData<T>> {
         if (!Upgrade.canChangeFilter(upgrade)) {
             return new ArrayList<>();
         }
-        AbstractPipeTypeData<T> data = stack.get(getDataComponentType());
-        if (data == null) {
+        NBTTagCompound tag = getTypeTag(stack);
+        if (tag == null || !tag.hasKey("Filters", 9)) {
             return new ArrayList<>();
         }
-        return data.copyFilterList();
+        NBTTagList list = tag.getTagList("Filters", 10);
+        List<Filter<?, ?>> filters = new ArrayList<>(list.tagCount());
+        for (int i = 0; i < list.tagCount(); i++) {
+            Filter<?, T> filter = createFilter();
+            if (filter != null) {
+                filter.readFromNBT(list.getCompoundTagAt(i));
+                filters.add(filter);
+            }
+        }
+        return filters;
     }
 
     public void setFilters(ItemStack stack, List<Filter<?, ?>> value) {
-        stack.set(getDataComponentType(), (D) getOrDefault(stack).builder().filters(value).build());
+        Upgrade upgrade = getUpgrade(stack);
+        if (!Upgrade.canChangeFilter(upgrade)) {
+            return;
+        }
+        NBTTagCompound tag = getOrCreateTypeTag(stack);
+        NBTTagList list = new NBTTagList();
+        for (Filter<?, ?> filter : value) {
+            list.appendTag(filter.writeToNBT());
+        }
+        tag.setTag("Filters", list);
     }
 
     public UpgradeTileEntity.RedstoneMode getRedstoneMode(ItemStack stack) {
@@ -196,11 +145,13 @@ public abstract class PipeType<T, D extends AbstractPipeTypeData<T>> {
         if (!Upgrade.canChangeRedstoneMode(upgrade)) {
             return getDefaultRedstoneMode();
         }
-        AbstractPipeTypeData<T> data = stack.get(getDataComponentType());
-        if (data == null) {
+        NBTTagCompound tag = getTypeTag(stack);
+        if (tag == null || !tag.hasKey("RedstoneMode")) {
             return getDefaultRedstoneMode();
         }
-        return data.getRedstoneMode();
+        int ord = tag.getByte("RedstoneMode");
+        UpgradeTileEntity.RedstoneMode[] values = UpgradeTileEntity.RedstoneMode.values();
+        return ord >= 0 && ord < values.length ? values[ord] : getDefaultRedstoneMode();
     }
 
     public void setRedstoneMode(ItemStack stack, UpgradeTileEntity.RedstoneMode value) {
@@ -208,7 +159,7 @@ public abstract class PipeType<T, D extends AbstractPipeTypeData<T>> {
         if (!Upgrade.canChangeRedstoneMode(upgrade)) {
             return;
         }
-        stack.set(getDataComponentType(), (D) getOrDefault(stack).builder().redstoneMode(value).build());
+        getOrCreateTypeTag(stack).setByte("RedstoneMode", (byte) value.ordinal());
     }
 
     public UpgradeTileEntity.FilterMode getFilterMode(ItemStack stack) {
@@ -216,11 +167,13 @@ public abstract class PipeType<T, D extends AbstractPipeTypeData<T>> {
         if (!Upgrade.canChangeFilter(upgrade)) {
             return getDefaultFilterMode();
         }
-        AbstractPipeTypeData<T> data = stack.get(getDataComponentType());
-        if (data == null) {
+        NBTTagCompound tag = getTypeTag(stack);
+        if (tag == null || !tag.hasKey("FilterMode")) {
             return getDefaultFilterMode();
         }
-        return data.getFilterMode();
+        int ord = tag.getByte("FilterMode");
+        UpgradeTileEntity.FilterMode[] values = UpgradeTileEntity.FilterMode.values();
+        return ord >= 0 && ord < values.length ? values[ord] : getDefaultFilterMode();
     }
 
     public void setFilterMode(ItemStack stack, UpgradeTileEntity.FilterMode value) {
@@ -228,7 +181,7 @@ public abstract class PipeType<T, D extends AbstractPipeTypeData<T>> {
         if (!Upgrade.canChangeFilter(upgrade)) {
             return;
         }
-        stack.set(getDataComponentType(), (D) getOrDefault(stack).builder().filterMode(value).build());
+        getOrCreateTypeTag(stack).setByte("FilterMode", (byte) value.ordinal());
     }
 
     public UpgradeTileEntity.Distribution getDistribution(ItemStack stack) {
@@ -236,11 +189,13 @@ public abstract class PipeType<T, D extends AbstractPipeTypeData<T>> {
         if (!Upgrade.canChangeDistributionMode(upgrade)) {
             return getDefaultDistribution();
         }
-        AbstractPipeTypeData<T> data = stack.get(getDataComponentType());
-        if (data == null) {
+        NBTTagCompound tag = getTypeTag(stack);
+        if (tag == null || !tag.hasKey("Distribution")) {
             return getDefaultDistribution();
         }
-        return data.getDistribution();
+        int ord = tag.getByte("Distribution");
+        UpgradeTileEntity.Distribution[] values = UpgradeTileEntity.Distribution.values();
+        return ord >= 0 && ord < values.length ? values[ord] : getDefaultDistribution();
     }
 
     public void setDistribution(ItemStack stack, UpgradeTileEntity.Distribution value) {
@@ -248,6 +203,6 @@ public abstract class PipeType<T, D extends AbstractPipeTypeData<T>> {
         if (!Upgrade.canChangeDistributionMode(upgrade)) {
             return;
         }
-        stack.set(getDataComponentType(), (D) getOrDefault(stack).builder().distribution(value).build());
+        getOrCreateTypeTag(stack).setByte("Distribution", (byte) value.ordinal());
     }
 }

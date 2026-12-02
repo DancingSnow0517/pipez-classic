@@ -1,293 +1,409 @@
 package de.maxhenkel.pipez.gui;
 
-import de.maxhenkel.corelib.CachedMap;
-import de.maxhenkel.corelib.FontColorUtils;
-import de.maxhenkel.corelib.helpers.AbstractStack;
-import de.maxhenkel.corelib.helpers.Pair;
-import de.maxhenkel.corelib.helpers.WrappedFluidStack;
-import de.maxhenkel.corelib.helpers.WrappedItemStack;
-import de.maxhenkel.corelib.inventory.ScreenBase;
-import de.maxhenkel.corelib.tag.SingleElementTag;
-import de.maxhenkel.corelib.tag.Tag;
-import de.maxhenkel.pipez.DirectionalPosition;
-import de.maxhenkel.pipez.Filter;
-import de.maxhenkel.pipez.utils.ComponentUtils;
-import de.maxhenkel.pipez.PipezMod;
-import de.maxhenkel.pipez.utils.MekanismUtils;
-import de.maxhenkel.pipez.utils.WrappedGasStack;
-import net.minecraft.ChatFormatting;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.core.BlockPos;
-import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.resources.Identifier;
-import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.material.Fluid;
-import net.neoforged.neoforge.fluids.FluidStack;
-
-import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 
-public class FilterList extends WidgetBase {
+import javax.annotation.Nullable;
 
-    public static final Identifier BACKGROUND = Identifier.fromNamespaceAndPath(PipezMod.MODID, "textures/gui/container/extract.png");
+import net.minecraft.block.Block;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Gui;
+import net.minecraft.init.Blocks;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.util.EnumChatFormatting;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.StatCollector;
+import net.minecraftforge.fluids.Fluid;
+import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.oredict.OreDictionary;
 
-    protected Supplier<List<Filter<?, ?>>> filters;
-    protected int offset;
-    protected int selected;
-    private ScreenBase.HoverArea[] hoverAreas;
-    private ScreenBase.HoverArea[] itemHoverAreas;
-    private ScreenBase.HoverArea[] blockHoverAreas;
-    private int columnHeight;
-    private int columnCount;
-    private CachedMap<DirectionalPosition, Pair<BlockState, ItemStack>> filterPosCache;
+import org.lwjgl.opengl.GL11;
 
-    public FilterList(ExtractScreen screen, int posX, int posY, int xSize, int ySize, Supplier<List<Filter<?, ?>>> filters) {
-        super(screen, posX, posY, xSize, ySize);
+import cpw.mods.fml.relauncher.Side;
+import cpw.mods.fml.relauncher.SideOnly;
+import de.maxhenkel.pipez.BlockPos;
+import de.maxhenkel.pipez.DirectionalPosition;
+import de.maxhenkel.pipez.Filter;
+import de.maxhenkel.pipez.FluidFilter;
+import de.maxhenkel.pipez.ItemFilter;
+import de.maxhenkel.pipez.PipezMod;
+import de.maxhenkel.pipez.tag.ITag;
+import de.maxhenkel.pipez.utils.DirectionUtils;
+
+@SideOnly(Side.CLIENT)
+public class FilterList extends Gui {
+
+    public static final ResourceLocation BACKGROUND = new ResourceLocation(
+        PipezMod.MODID,
+        "textures/gui/container/extract.png");
+
+    private final ExtractScreen screen;
+    private final Minecraft mc;
+    private final int posX;
+    private final int posY;
+    private final int xSize;
+    private final int columnHeight = 22;
+    private final int columnCount = 3;
+
+    private final Supplier<List<Filter<?, ?>>> filters;
+    private int offset;
+    private int selected = -1;
+
+    private final HoverArea[] rowAreas;
+    private final HoverArea[] itemAreas;
+    private final HoverArea[] blockAreas;
+
+    public FilterList(ExtractScreen screen, int posX, int posY, int xSize, Supplier<List<Filter<?, ?>>> filters) {
+        this.screen = screen;
+        this.mc = Minecraft.getMinecraft();
+        this.posX = posX;
+        this.posY = posY;
+        this.xSize = xSize;
         this.filters = filters;
-        columnHeight = 22;
-        columnCount = 3;
-        selected = -1;
 
-        hoverAreas = new ScreenBase.HoverArea[columnCount];
-        itemHoverAreas = new ScreenBase.HoverArea[columnCount];
-        blockHoverAreas = new ScreenBase.HoverArea[columnCount];
-        for (int i = 0; i < hoverAreas.length; i++) {
-            hoverAreas[i] = new ScreenBase.HoverArea(0, i * columnHeight, xSize, columnHeight);
-            itemHoverAreas[i] = new ScreenBase.HoverArea(3, 3 + i * columnHeight, 16, 16);
-            blockHoverAreas[i] = new ScreenBase.HoverArea(xSize - 3 - 16 - 11, 3 + i * columnHeight, 16, 16);
-        }
-
-        filterPosCache = new CachedMap<>(1000);
-    }
-
-    @Override
-    protected void extractGuiContainerForegroundLayer(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY) {
-        super.extractGuiContainerForegroundLayer(guiGraphics, mouseX, mouseY);
-        List<Filter<?, ?>> f = filters.get();
-        for (int i = 0; i < hoverAreas.length; i++) {
-            if (getOffset() + i >= f.size()) {
-                break;
-            }
-            Filter<?, ?> filter = f.get(getOffset() + i);
-            if (itemHoverAreas[i].isHovered(guiLeft, guiTop, mouseX, mouseY)) {
-                AbstractStack<?> stack = getStack(filter);
-                if (stack != null && !stack.isEmpty()) {
-                    List<Component> tooltip = stack.getTooltip();
-                    if (filter.isInvert()) {
-                        tooltip.set(0, Component.translatable("tooltip.pipez.filter.not").withStyle(ChatFormatting.DARK_RED).append(" ").append(tooltip.get(0)));
-                    }
-                    if (filter.getTag() != null && !(filter.getTag() instanceof SingleElementTag)) {
-                        tooltip.add(Component.translatable("tooltip.pipez.filter.accepts_tag", Component.literal(filter.getTag().getName().toString()).withStyle(ChatFormatting.BLUE)).withStyle(ChatFormatting.GRAY));
-                    }
-                    guiGraphics.setTooltipForNextFrame(mc.font, tooltip.stream().map(Component::getVisualOrderText).collect(Collectors.toList()), mouseX, mouseY);
-                }
-            } else if (blockHoverAreas[i].isHovered(guiLeft, guiTop, mouseX, mouseY)) {
-                if (filter.getDestination() != null) {
-                    List<Component> tooltip = new ArrayList<>();
-                    Pair<BlockState, ItemStack> destPair = getBlockAt(filter.getDestination());
-                    if (destPair.getKey() == null) {
-                        tooltip.add(net.minecraft.network.chat.ComponentUtils.wrapInSquareBrackets(Component.translatable("tooltip.pipez.filter.unknown_block")).withStyle(ChatFormatting.DARK_RED));
-                    } else {
-                        tooltip.add(destPair.getKey().getBlock().getName().withStyle(ChatFormatting.BLUE));
-                    }
-                    BlockPos pos = filter.getDestination().getPos();
-                    tooltip.add(Component.translatable("tooltip.pipez.filter.destination_location", number(pos.getX()), number(pos.getY()), number(pos.getZ())));
-                    tooltip.add(Component.translatable("tooltip.pipez.filter.destination_distance", number(pos.distManhattan(getContainer().getPipe().getBlockPos()))));
-                    tooltip.add(Component.translatable("tooltip.pipez.filter.destination_side", Component.translatable("message.pipez.direction." + filter.getDestination().getDirection().getName()).withStyle(ChatFormatting.DARK_GREEN)));
-                    guiGraphics.setTooltipForNextFrame(mc.font, tooltip.stream().map(Component::getVisualOrderText).collect(Collectors.toList()), mouseX, mouseY);
-                }
-            }
+        this.rowAreas = new HoverArea[columnCount];
+        this.itemAreas = new HoverArea[columnCount];
+        this.blockAreas = new HoverArea[columnCount];
+        for (int i = 0; i < columnCount; i++) {
+            rowAreas[i] = new HoverArea(0, i * columnHeight, xSize - 11, columnHeight);
+            itemAreas[i] = new HoverArea(3, 3 + i * columnHeight, 16, 16);
+            blockAreas[i] = new HoverArea(xSize - 3 - 16 - 11, 3 + i * columnHeight, 16, 16);
         }
     }
 
-    private MutableComponent number(int num) {
-        return Component.literal(String.valueOf(num)).withStyle(ChatFormatting.DARK_GREEN);
-    }
+    public void drawBackground(int guiLeft, int guiTop) {
+        int baseX = guiLeft + posX;
+        int baseY = guiTop + posY;
 
-    @Nullable
-    public static AbstractStack<?> getStack(Filter<?, ?> filter) {
-        Object o = null;
+        List<Filter<?, ?>> list = filters.get();
+        int currentOffset = getOffset();
+        int currentSelected = getSelected();
 
-        if (filter.getTag() != null) {
-            o = get(filter.getTag());
-        }
+        for (int i = currentOffset; i < list.size() && i < currentOffset + columnCount; i++) {
+            int row = i - currentOffset;
+            int startY = baseY + row * columnHeight;
+            Filter<?, ?> filter = list.get(i);
 
-        if (o instanceof Item) {
-            ItemStack stack = new ItemStack((Item) o);
-            if (filter.getMetadata() != null) {
-                stack.applyComponents(ComponentUtils.getPatch(Minecraft.getInstance().level.registryAccess(), filter.getMetadata().copy()));
-            }
-            return new WrappedItemStack(stack);
-        } else if (o instanceof Fluid) {
-            FluidStack stack = new FluidStack((Fluid) o, 1000);
-            if (filter.getMetadata() != null) {
-                stack.applyComponents(ComponentUtils.getPatch(Minecraft.getInstance().level.registryAccess(), filter.getMetadata().copy()));
-            }
-            return new WrappedFluidStack(stack);
-        }
-
-        if (MekanismUtils.isMekanismInstalled()) {
-            AbstractStack<?> gasStack = WrappedGasStack.dummyStack(o);
-            if (gasStack != null) {
-                return gasStack;
-            }
-        }
-
-        return null;
-    }
-
-    @Override
-    protected void extractGuiContainerBackgroundLayer(GuiGraphicsExtractor guiGraphics, float partialTicks, int mouseX, int mouseY) {
-        super.extractGuiContainerBackgroundLayer(guiGraphics, partialTicks, mouseX, mouseY);
-
-        List<Filter<?, ?>> f = filters.get();
-        for (int i = getOffset(); i < f.size() && i < getOffset() + columnCount; i++) {
-            int pos = i - getOffset();
-            int startY = guiTop + pos * columnHeight;
-            Filter<?, ?> filter = f.get(i);
-            if (i == getSelected()) {
-                guiGraphics.blit(RenderPipelines.GUI_TEXTURED, BACKGROUND, guiLeft, startY, 0, 218, 125, columnHeight, 256, 256);
+            mc.getTextureManager()
+                .bindTexture(BACKGROUND);
+            GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+            if (i == currentSelected) {
+                drawTexturedModalRect(baseX, startY, 0, 218, 125, columnHeight);
             } else {
-                guiGraphics.blit(RenderPipelines.GUI_TEXTURED, BACKGROUND, guiLeft, startY, 0, 196, 125, columnHeight, 256, 256);
+                drawTexturedModalRect(baseX, startY, 0, 196, 125, columnHeight);
             }
 
-            AbstractStack<?> stack = getStack(filter);
-            if (stack != null && !stack.isEmpty()) {
-                stack.render(guiGraphics, guiLeft + 3, startY + 3);
-                if (filter.getTag() != null) {
-                    if (filter.getTag() instanceof SingleElementTag) {
-                        drawStringSmall(guiGraphics, guiLeft + 22, startY + 5, Component.translatable("message.pipez.filter.item", Component.translatable(stack.getDisplayName().getString()).withStyle(ChatFormatting.BLUE)).withStyle(ChatFormatting.WHITE));
-                    } else {
-                        drawStringSmall(guiGraphics, guiLeft + 22, startY + 5, Component.translatable("message.pipez.filter.tag", Component.literal(filter.getTag().getName().toString()).withStyle(ChatFormatting.BLUE)).withStyle(ChatFormatting.WHITE));
-                    }
+            String displayName = renderFilterIcon(mc, filter, baseX + 3, startY + 3);
+            if (displayName != null && filter.getTag() != null) {
+                if (filter.getTag()
+                    .isSingle()) {
+                    drawStringSmall(
+                        baseX + 22,
+                        startY + 5,
+                        EnumChatFormatting.WHITE + StatCollector.translateToLocalFormatted(
+                            "message.pipez.filter.item",
+                            EnumChatFormatting.BLUE + displayName));
+                } else {
+                    drawStringSmall(
+                        baseX + 22,
+                        startY + 5,
+                        EnumChatFormatting.WHITE + StatCollector.translateToLocalFormatted(
+                            "message.pipez.filter.tag",
+                            EnumChatFormatting.BLUE + filter.getTag()
+                                .getName()));
                 }
             } else {
-                drawStringSmall(guiGraphics, guiLeft + 22, startY + 5, Component.translatable("message.pipez.filter.any_item").withStyle(ChatFormatting.WHITE));
+                drawStringSmall(
+                    baseX + 22,
+                    startY + 5,
+                    EnumChatFormatting.WHITE + StatCollector.translateToLocal("message.pipez.filter.any_item"));
             }
-            if (filter.getMetadata() != null && filter.getMetadata().size() > 0) {
-                MutableComponent tags = Component.translatable("message.pipez.filter.nbt.tag" + (filter.getMetadata().size() != 1 ? "s" : ""), filter.getMetadata().size()).withStyle(ChatFormatting.DARK_PURPLE);
-                MutableComponent nbtStr = Component.translatable("message.pipez.filter.nbt", tags).withStyle(ChatFormatting.WHITE);
+
+            if (filter.getMetadata() != null && !filter.getMetadata()
+                .hasNoTags()) {
+                int tagCount = filter.getMetadata()
+                    .func_150296_c()
+                    .size();
+                String tagWord = StatCollector
+                    .translateToLocalFormatted("message.pipez.filter.nbt.tag" + (tagCount != 1 ? "s" : ""), tagCount);
+                String nbtStr = EnumChatFormatting.WHITE + StatCollector.translateToLocalFormatted(
+                    "message.pipez.filter.nbt",
+                    EnumChatFormatting.DARK_PURPLE + tagWord + EnumChatFormatting.WHITE);
                 if (filter.isExactMetadata()) {
-                    nbtStr.append(" ").append(Component.translatable("message.pipez.filter.nbt.exact"));
+                    nbtStr += " " + StatCollector.translateToLocal("message.pipez.filter.nbt.exact");
                 }
-                drawStringSmall(guiGraphics, guiLeft + 22, startY + 10, nbtStr);
+                drawStringSmall(baseX + 22, startY + 10, nbtStr);
             }
 
             if (filter.isInvert()) {
-                drawStringSmall(guiGraphics, guiLeft + 22, startY + 15, Component.translatable("message.pipez.filter.inverted").withStyle(ChatFormatting.DARK_RED));
+                drawStringSmall(
+                    baseX + 22,
+                    startY + 15,
+                    EnumChatFormatting.DARK_RED + StatCollector.translateToLocal("message.pipez.filter.inverted"));
             }
 
             if (filter.getDestination() != null) {
-                Pair<BlockState, ItemStack> dstPair = getBlockAt(filter.getDestination());
-                guiGraphics.item(dstPair.getValue(), guiLeft + xSize - 3 - 16 - 11, startY + 3, 0);
-                guiGraphics.itemDecorations(mc.font, dstPair.getValue(), guiLeft + xSize - 3 - 16 - 11, startY + 3, String.valueOf(filter.getDestination().getDirection().name().charAt(0)));
+                ItemStack blockStack = getBlockStackAt(filter.getDestination());
+                String dirChar = String.valueOf(
+                    DirectionUtils.getDirectionInitial(
+                        filter.getDestination()
+                            .getDirection()));
+                GuiRenderUtils.renderItemStack(mc, blockStack, baseX + xSize - 3 - 16 - 11, startY + 3, dirChar);
             }
         }
 
-        if (f.size() > columnCount) {
-            float h = 66 - 17;
-            float perc = (float) getOffset() / (float) (f.size() - columnCount);
-            int posY = guiTop + (int) (h * perc);
-            guiGraphics.blit(RenderPipelines.GUI_TEXTURED, BACKGROUND, guiLeft + xSize - 10, posY, 125, 196, 10, 17, 256, 256);
+        // Scrollbar
+        mc.getTextureManager()
+            .bindTexture(BACKGROUND);
+        GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+        if (list.size() > columnCount) {
+            float h = 66.0F - 17.0F;
+            float perc = (float) currentOffset / (float) (list.size() - columnCount);
+            int scrollY = baseY + (int) (h * perc);
+            drawTexturedModalRect(baseX + xSize - 10, scrollY, 125, 196, 10, 17);
         } else {
-            guiGraphics.blit(RenderPipelines.GUI_TEXTURED, BACKGROUND, guiLeft + xSize - 10, guiTop, 135, 196, 10, 17, 256, 256);
+            drawTexturedModalRect(baseX + xSize - 10, baseY, 135, 196, 10, 17);
         }
     }
 
-    private Pair<BlockState, ItemStack> getBlockAt(DirectionalPosition destination) {
-        return filterPosCache.get(destination, () -> {
-            ItemStack stack = new ItemStack(Items.CONCRETE.white());
-            BlockState state = null;
-            if (mc.level.isAreaLoaded(destination.getPos(), 1)) {
-                state = mc.level.getBlockState(destination.getPos());
-                ItemStack pickBlock = state.getBlock().getCloneItemStack(mc.level, destination.getPos(), state, true, mc.player);
-                if (pickBlock != null && !pickBlock.isEmpty()) {
-                    stack = pickBlock;
+    @Nullable
+    public List<String> getTooltip(int guiLeft, int guiTop, int mouseX, int mouseY) {
+        int baseX = guiLeft + posX;
+        int baseY = guiTop + posY;
+        List<Filter<?, ?>> list = filters.get();
+        int currentOffset = getOffset();
+
+        for (int i = 0; i < columnCount; i++) {
+            if (currentOffset + i >= list.size()) {
+                break;
+            }
+            Filter<?, ?> filter = list.get(currentOffset + i);
+            if (itemAreas[i].isHovered(baseX, baseY, mouseX, mouseY)) {
+                List<String> tooltip = getFilterTooltip(mc, filter);
+                if (!tooltip.isEmpty()) {
+                    if (filter.isInvert()) {
+                        tooltip.set(
+                            0,
+                            EnumChatFormatting.DARK_RED + StatCollector.translateToLocal("tooltip.pipez.filter.not")
+                                + " "
+                                + EnumChatFormatting.RESET
+                                + tooltip.get(0));
+                    }
+                    if (filter.getTag() != null && !filter.getTag()
+                        .isSingle()) {
+                        tooltip.add(
+                            EnumChatFormatting.GRAY + StatCollector.translateToLocalFormatted(
+                                "tooltip.pipez.filter.accepts_tag",
+                                EnumChatFormatting.BLUE + filter.getTag()
+                                    .getName()));
+                    }
+                    return tooltip;
+                }
+            } else if (blockAreas[i].isHovered(baseX, baseY, mouseX, mouseY)) {
+                if (filter.getDestination() != null) {
+                    DirectionalPosition dst = filter.getDestination();
+                    List<String> tooltip = new ArrayList<>();
+                    Block block = getBlockAt(dst);
+                    if (block == null || block == Blocks.air) {
+                        tooltip.add(
+                            EnumChatFormatting.DARK_RED + "["
+                                + StatCollector.translateToLocal("tooltip.pipez.filter.unknown_block")
+                                + "]");
+                    } else {
+                        tooltip.add(EnumChatFormatting.BLUE + block.getLocalizedName());
+                    }
+                    BlockPos pos = dst.getPos();
+                    tooltip.add(
+                        StatCollector.translateToLocalFormatted(
+                            "tooltip.pipez.filter.destination_location",
+                            EnumChatFormatting.DARK_GREEN + String.valueOf(pos.getX()) + EnumChatFormatting.RESET,
+                            EnumChatFormatting.DARK_GREEN + String.valueOf(pos.getY()) + EnumChatFormatting.RESET,
+                            EnumChatFormatting.DARK_GREEN + String.valueOf(pos.getZ()) + EnumChatFormatting.RESET));
+                    tooltip.add(
+                        StatCollector.translateToLocalFormatted(
+                            "tooltip.pipez.filter.destination_distance",
+                            EnumChatFormatting.DARK_GREEN + String.valueOf(
+                                pos.distManhattan(
+                                    screen.getExtractContainer()
+                                        .getPipe()
+                                        .getPos()))
+                                + EnumChatFormatting.RESET));
+                    tooltip.add(
+                        StatCollector.translateToLocalFormatted(
+                            "tooltip.pipez.filter.destination_side",
+                            EnumChatFormatting.DARK_GREEN + StatCollector.translateToLocal(
+                                "message.pipez.direction." + DirectionUtils.getDirectionName(dst.getDirection()))));
+                    return tooltip;
                 }
             }
-            return new Pair<>(state, stack);
-        });
+        }
+        return null;
     }
 
-    @Override
-    public void tick() {
-        super.tick();
-        filterPosCache.clear();
+    @Nullable
+    public static String renderFilterIcon(Minecraft mc, Filter<?, ?> filter, int x, int y) {
+        if (filter == null || filter.getTag() == null) {
+            return null;
+        }
+        if (filter instanceof ItemFilter) {
+            ItemStack stack = getDisplayItemStack((ItemFilter) filter);
+            if (stack != null) {
+                GuiRenderUtils.renderItemStack(mc, stack, x, y, null);
+                return stack.getDisplayName();
+            }
+        } else if (filter instanceof FluidFilter) {
+            Fluid fluid = getDisplayFluid((FluidFilter) filter);
+            if (fluid != null) {
+                GuiRenderUtils.renderFluid(mc, fluid, x, y);
+                return fluid.getLocalizedName(new FluidStack(fluid, 1000));
+            }
+        }
+        return null;
+    }
+
+    @SuppressWarnings("unchecked")
+    public static List<String> getFilterTooltip(Minecraft mc, Filter<?, ?> filter) {
+        List<String> tooltip = new ArrayList<>();
+        if (filter == null || filter.getTag() == null) {
+            return tooltip;
+        }
+        if (filter instanceof ItemFilter) {
+            ItemStack stack = getDisplayItemStack((ItemFilter) filter);
+            if (stack != null) {
+                tooltip.addAll(stack.getTooltip(mc.thePlayer, mc.gameSettings.advancedItemTooltips));
+            }
+        } else if (filter instanceof FluidFilter) {
+            Fluid fluid = getDisplayFluid((FluidFilter) filter);
+            if (fluid != null) {
+                tooltip.add(fluid.getLocalizedName(new FluidStack(fluid, 1000)));
+            }
+        }
+        return tooltip;
+    }
+
+    @Nullable
+    public static ItemStack getDisplayItemStack(ItemFilter filter) {
+        ITag<ItemStack> tag = filter.getTag();
+        if (tag == null) {
+            return null;
+        }
+        List<ItemStack> all = tag.getAll();
+        if (all.isEmpty()) {
+            return null;
+        }
+        long time = Minecraft.getMinecraft().theWorld != null ? Minecraft.getMinecraft().theWorld.getTotalWorldTime()
+            : 0L;
+        ItemStack base = all.get((int) ((time / 20L) % all.size()));
+        if (base == null || base.getItem() == null) {
+            return null;
+        }
+        ItemStack copy = base.copy();
+        if (copy.getItemDamage() == OreDictionary.WILDCARD_VALUE) {
+            copy.setItemDamage(0);
+        }
+        if (filter.getMetadata() != null) {
+            copy.setTagCompound(
+                (net.minecraft.nbt.NBTTagCompound) filter.getMetadata()
+                    .copy());
+        }
+        return copy;
+    }
+
+    @Nullable
+    public static Fluid getDisplayFluid(FluidFilter filter) {
+        ITag<Fluid> tag = filter.getTag();
+        if (tag == null) {
+            return null;
+        }
+        List<Fluid> all = tag.getAll();
+        if (all.isEmpty()) {
+            return null;
+        }
+        long time = Minecraft.getMinecraft().theWorld != null ? Minecraft.getMinecraft().theWorld.getTotalWorldTime()
+            : 0L;
+        return all.get((int) ((time / 20L) % all.size()));
+    }
+
+    @Nullable
+    private Block getBlockAt(DirectionalPosition destination) {
+        BlockPos pos = destination.getPos();
+        if (mc.theWorld != null && mc.theWorld.blockExists(pos.getX(), pos.getY(), pos.getZ())) {
+            return mc.theWorld.getBlock(pos.getX(), pos.getY(), pos.getZ());
+        }
+        return null;
+    }
+
+    private ItemStack getBlockStackAt(DirectionalPosition destination) {
+        BlockPos pos = destination.getPos();
+        if (mc.theWorld != null && mc.theWorld.blockExists(pos.getX(), pos.getY(), pos.getZ())) {
+            Block block = mc.theWorld.getBlock(pos.getX(), pos.getY(), pos.getZ());
+            int meta = mc.theWorld.getBlockMetadata(pos.getX(), pos.getY(), pos.getZ());
+            Item item = Item.getItemFromBlock(block);
+            if (item != null) {
+                return new ItemStack(item, 1, block.damageDropped(meta));
+            }
+        }
+        return new ItemStack(Blocks.wool);
+    }
+
+    private void drawStringSmall(int x, int y, String text) {
+        GL11.glPushMatrix();
+        GL11.glTranslatef(x, y, 0.0F);
+        GL11.glScalef(0.5F, 0.5F, 1.0F);
+        mc.fontRenderer.drawString(text, 0, 0, 0x000000, false);
+        GL11.glPopMatrix();
     }
 
     public int getOffset() {
-        List<Filter<?, ?>> f = filters.get();
-        if (f.size() <= columnCount) {
+        List<Filter<?, ?>> list = filters.get();
+        if (list.size() <= columnCount) {
             offset = 0;
-        } else if (offset > f.size() - columnCount) {
-            offset = f.size() - columnCount;
+        } else if (offset > list.size() - columnCount) {
+            offset = list.size() - columnCount;
         }
         return offset;
     }
 
     public int getSelected() {
-        if (selected >= filters.get().size()) {
+        if (selected >= filters.get()
+            .size()) {
             selected = -1;
         }
         return selected;
     }
 
-    private void drawStringSmall(GuiGraphicsExtractor guiGraphics, int x, int y, Component text) {
-        guiGraphics.pose().pushMatrix();
-        guiGraphics.pose().translate(x, y);
-        guiGraphics.pose().scale(0.5F, 0.5F);
-        guiGraphics.text(mc.font, text, 0, 0, FontColorUtils.BLACK, false);
-        guiGraphics.pose().popMatrix();
-    }
-
-    @Nullable
-    public static <T> T get(Tag<T> tag) {
-        long time = Minecraft.getInstance().level.getGameTime();
-        List<T> allElements = tag.getAll().stream().toList();
-        if (allElements.isEmpty()) {
-            return null;
+    public boolean mouseClicked(int guiLeft, int guiTop, int mouseX, int mouseY) {
+        int baseX = guiLeft + posX;
+        int baseY = guiTop + posY;
+        List<Filter<?, ?>> list = filters.get();
+        int currentOffset = getOffset();
+        for (int i = 0; i < columnCount; i++) {
+            if (currentOffset + i >= list.size()) {
+                break;
+            }
+            if (rowAreas[i].isHovered(baseX, baseY, mouseX, mouseY)) {
+                selected = currentOffset + i;
+                return true;
+            }
         }
-        return allElements.get((int) (time / 20L % allElements.size()));
+        return false;
     }
 
-    @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double deltaX, double deltaY) {
-        List<Filter<?, ?>> f = filters.get();
-        if (f.size() > columnCount) {
-            if (deltaY < 0D) {
-                offset = Math.min(getOffset() + 1, f.size() - columnCount);
+    public boolean mouseScrolled(int dWheel) {
+        if (dWheel == 0) {
+            return false;
+        }
+        List<Filter<?, ?>> list = filters.get();
+        if (list.size() > columnCount) {
+            if (dWheel < 0) {
+                offset = Math.min(getOffset() + 1, list.size() - columnCount);
             } else {
                 offset = Math.max(getOffset() - 1, 0);
             }
             return true;
         }
-        return super.mouseScrolled(mouseX, mouseY, deltaX, deltaY);
+        return false;
     }
-
-    @Override
-    public boolean mouseClicked(MouseButtonEvent event, boolean b) {
-        List<Filter<?, ?>> f = filters.get();
-        for (int i = 0; i < hoverAreas.length; i++) {
-            if (getOffset() + i >= f.size()) {
-                break;
-            }
-            if (!hoverAreas[i].isHovered(guiLeft, guiTop, (int) event.x(), (int) event.y())) {
-                continue;
-            }
-            selected = getOffset() + i;
-            return true;
-        }
-        return super.mouseClicked(event, b);
-    }
-
 }

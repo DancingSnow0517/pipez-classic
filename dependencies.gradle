@@ -1,0 +1,10 @@
+dependencies {
+    implementation(variantOf(gtnh.GTNHLib) { classifier("dev") })
+    implementation(variantOf(gtnh.waila) { classifier("dev") })
+    implementation(variantOf(gtnh.notEnoughItems) { classifier("dev") })
+    implementation(variantOf(gtnh.buildCraft) { classifier("dev") })
+    implementation(variantOf(gtnh.codeChickenCore) { classifier("dev") })
+    implementation(variantOf(gtnh.GT5Unofficial) { classifier("dev") })
+    implementation("ganymedes01.etfuturum:Et-Futurum-Requiem:${gtnh.etFuturumRequiem.get().version}:dev")
+    implementation("curse.maven:cofh-lib-220333:2388748") { transitive = false }
+}

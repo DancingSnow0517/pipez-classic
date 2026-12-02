@@ -1,98 +1,87 @@
 package de.maxhenkel.pipez.net;
 
-import de.maxhenkel.corelib.net.Message;
-import de.maxhenkel.pipez.Filter;
-import de.maxhenkel.pipez.PipezMod;
-import de.maxhenkel.pipez.blocks.tileentity.types.PipeType;
-import de.maxhenkel.pipez.gui.ExtractContainer;
-import de.maxhenkel.pipez.gui.IPipeContainer;
-import de.maxhenkel.pipez.gui.containerfactory.PipeContainerProvider;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.network.protocol.PacketFlow;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.Identifier;
-import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.neoforge.network.handling.IPayloadContext;
-
 import java.util.List;
-import java.util.Optional;
 
-public class UpdateFilterMessage implements Message<UpdateFilterMessage> {
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.nbt.NBTTagCompound;
 
-    public static final CustomPacketPayload.Type<UpdateFilterMessage> TYPE = new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(PipezMod.MODID, "update_filter"));
+import cpw.mods.fml.common.network.ByteBufUtils;
+import cpw.mods.fml.common.network.simpleimpl.IMessage;
+import cpw.mods.fml.common.network.simpleimpl.IMessageHandler;
+import cpw.mods.fml.common.network.simpleimpl.MessageContext;
+import de.maxhenkel.pipez.Filter;
+import de.maxhenkel.pipez.blocks.tileentity.types.PipeType;
+import de.maxhenkel.pipez.gui.IPipeContainer;
+import de.maxhenkel.pipez.gui.PipezGuiHandler;
+import io.netty.buffer.ByteBuf;
 
-    private Filter filter;
-    private CompoundTag filterTag;
+public class UpdateFilterMessage implements IMessage {
+
+    private NBTTagCompound filterTag;
     private int index;
 
-    public UpdateFilterMessage() {
+    public UpdateFilterMessage() {}
 
-    }
-
-    public UpdateFilterMessage(Filter filter, int index) {
-        this.filter = filter;
+    public UpdateFilterMessage(Filter<?, ?> filter, int index) {
+        this.filterTag = filter.writeToNBT();
         this.index = index;
     }
 
     @Override
-    public PacketFlow getExecutingSide() {
-        return PacketFlow.SERVERBOUND;
+    public void fromBytes(ByteBuf buf) {
+        this.filterTag = ByteBufUtils.readTag(buf);
+        this.index = buf.readInt();
     }
 
     @Override
-    public void executeServerSide(IPayloadContext context) {
-        if (!(context.player() instanceof ServerPlayer sender)) {
-            return;
-        }
-        if (!(sender.containerMenu instanceof IPipeContainer pipeContainer)) {
-            return;
-        }
-        PipeType<?, ?>[] pipeTypes = pipeContainer.getPipe().getPipeTypes();
-        if (index >= pipeTypes.length) {
-            return;
-        }
-        PipeType<?, ?> pipeType = pipeTypes[index];
-        filter = pipeType.createFilter();
-        if (filter == null) {
-            return;
-        }
-        filter = filter.fromNbt(filterTag);
+    public void toBytes(ByteBuf buf) {
+        ByteBufUtils.writeTag(buf, filterTag);
+        buf.writeInt(index);
+    }
 
-        List<Filter<?, ?>> filters = pipeContainer.getPipe().getFilters(pipeContainer.getSide(), pipeType);
+    public static class Handler implements IMessageHandler<UpdateFilterMessage, IMessage> {
 
-        Optional<Filter<?, ?>> editFilter = filters.stream().filter(f1 -> filter.getId().equals(f1.getId())).findFirst();
-        if (editFilter.isPresent()) {
-            int index = filters.indexOf(editFilter.get());
-            if (index >= 0) {
-                filters.set(index, filter);
+        @Override
+        public IMessage onMessage(UpdateFilterMessage message, MessageContext ctx) {
+            EntityPlayerMP player = ctx.getServerHandler().playerEntity;
+            if (!(player.openContainer instanceof IPipeContainer)) {
+                return null;
+            }
+            IPipeContainer pipeContainer = (IPipeContainer) player.openContainer;
+            PipeType<?>[] types = pipeContainer.getPipe()
+                .getPipeTypes();
+            if (message.index < 0 || message.index >= types.length) {
+                return null;
+            }
+            PipeType<?> pipeType = types[message.index];
+            Filter<?, ?> filter = pipeType.createFilter();
+            if (filter == null || message.filterTag == null) {
+                return null;
+            }
+            filter.readFromNBT(message.filterTag);
+
+            List<Filter<?, ?>> filters = pipeContainer.getPipe()
+                .getFilters(pipeContainer.getSide(), pipeType);
+            int existingIdx = -1;
+            for (int i = 0; i < filters.size(); i++) {
+                if (filter.getId()
+                    .equals(
+                        filters.get(i)
+                            .getId())) {
+                    existingIdx = i;
+                    break;
+                }
+            }
+            if (existingIdx >= 0) {
+                filters.set(existingIdx, filter);
             } else {
                 filters.add(filter);
             }
-        } else {
-            filters.add(filter);
+            pipeContainer.getPipe()
+                .setFilters(pipeContainer.getSide(), pipeType, filters);
+
+            PipezGuiHandler.openExtractGui(player, pipeContainer.getPipe(), pipeContainer.getSide(), message.index);
+            return null;
         }
-        pipeContainer.getPipe().setFilters(pipeContainer.getSide(), pipeType, filters);
-
-        PipeContainerProvider.openGui(sender, pipeContainer.getPipe(), pipeContainer.getSide(), index, (id, playerInventory, playerEntity) -> new ExtractContainer(id, playerInventory, pipeContainer.getPipe(), pipeContainer.getSide(), index));
     }
-
-    @Override
-    public UpdateFilterMessage fromBytes(RegistryFriendlyByteBuf packetBuffer) {
-        filterTag = packetBuffer.readNbt();
-        index = packetBuffer.readInt();
-        return this;
-    }
-
-    @Override
-    public void toBytes(RegistryFriendlyByteBuf packetBuffer) {
-        packetBuffer.writeNbt(filter.toNbt());
-        packetBuffer.writeInt(index);
-    }
-
-    @Override
-    public Type<UpdateFilterMessage> type() {
-        return TYPE;
-    }
-
 }

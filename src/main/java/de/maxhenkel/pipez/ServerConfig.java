@@ -1,140 +1,176 @@
 package de.maxhenkel.pipez;
 
-import de.maxhenkel.corelib.config.ConfigBase;
-import net.neoforged.neoforge.common.ModConfigSpec;
+import java.io.File;
 
-public class ServerConfig extends ConfigBase {
+import net.minecraftforge.common.config.Configuration;
 
-    public final ModConfigSpec.IntValue itemPipeSpeed;
-    public final ModConfigSpec.IntValue itemPipeAmount;
-    public final ModConfigSpec.IntValue itemPipeSpeedBasic;
-    public final ModConfigSpec.IntValue itemPipeAmountBasic;
-    public final ModConfigSpec.IntValue itemPipeSpeedImproved;
-    public final ModConfigSpec.IntValue itemPipeAmountImproved;
-    public final ModConfigSpec.IntValue itemPipeSpeedAdvanced;
-    public final ModConfigSpec.IntValue itemPipeAmountAdvanced;
-    public final ModConfigSpec.IntValue itemPipeSpeedUltimate;
-    public final ModConfigSpec.IntValue itemPipeAmountUltimate;
+public class ServerConfig {
 
-    public final ModConfigSpec.IntValue fluidPipeAmount;
-    public final ModConfigSpec.IntValue fluidPipeAmountBasic;
-    public final ModConfigSpec.IntValue fluidPipeAmountImproved;
-    public final ModConfigSpec.IntValue fluidPipeAmountAdvanced;
-    public final ModConfigSpec.IntValue fluidPipeAmountUltimate;
+    public int itemPipeSpeed = 20;
+    public int itemPipeAmount = 4;
+    public int itemPipeSpeedBasic = 15;
+    public int itemPipeAmountBasic = 8;
+    public int itemPipeSpeedImproved = 10;
+    public int itemPipeAmountImproved = 16;
+    public int itemPipeSpeedAdvanced = 5;
+    public int itemPipeAmountAdvanced = 32;
+    public int itemPipeSpeedUltimate = 1;
+    public int itemPipeAmountUltimate = 64;
 
-    public final ModConfigSpec.IntValue energyPipeAmount;
-    public final ModConfigSpec.IntValue energyPipeAmountBasic;
-    public final ModConfigSpec.IntValue energyPipeAmountImproved;
-    public final ModConfigSpec.IntValue energyPipeAmountAdvanced;
-    public final ModConfigSpec.IntValue energyPipeAmountUltimate;
+    public int fluidPipeAmount = 50;
+    public int fluidPipeAmountBasic = 100;
+    public int fluidPipeAmountImproved = 500;
+    public int fluidPipeAmountAdvanced = 2000;
+    public int fluidPipeAmountUltimate = 10000;
 
-    public final ModConfigSpec.IntValue gasPipeAmount;
-    public final ModConfigSpec.IntValue gasPipeAmountBasic;
-    public final ModConfigSpec.IntValue gasPipeAmountImproved;
-    public final ModConfigSpec.IntValue gasPipeAmountAdvanced;
-    public final ModConfigSpec.IntValue gasPipeAmountUltimate;
+    public int energyPipeAmount = 256;
+    public int energyPipeAmountBasic = 1024;
+    public int energyPipeAmountImproved = 8192;
+    public int energyPipeAmountAdvanced = 32768;
+    public int energyPipeAmountUltimate = 131072;
 
-    public ServerConfig(ModConfigSpec.Builder builder) {
-        super(builder);
-        itemPipeSpeed = builder
-                .comment("The speed at which items are transferred", "A value of 1 means every tick")
-                .defineInRange("item_pipe.speed.no_upgrade", 20, 1, Integer.MAX_VALUE);
+    public void load(File configFile) {
+        Configuration config = new Configuration(configFile);
+        config.load();
 
-        itemPipeAmount = builder
-                .comment("The amount of items transferred")
-                .defineInRange("item_pipe.amount.no_upgrade", 4, 1, Integer.MAX_VALUE);
+        String itemCat = "item_pipe";
+        itemPipeSpeed = config.getInt(
+            "speed_no_upgrade",
+            itemCat,
+            20,
+            1,
+            Integer.MAX_VALUE,
+            "The speed at which items are transferred (1 = every tick)");
+        itemPipeAmount = config
+            .getInt("amount_no_upgrade", itemCat, 4, 1, Integer.MAX_VALUE, "The amount of items transferred");
+        itemPipeSpeedBasic = config.getInt(
+            "speed_basic",
+            itemCat,
+            15,
+            1,
+            Integer.MAX_VALUE,
+            "The speed at which items are transferred with basic upgrade");
+        itemPipeAmountBasic = config.getInt(
+            "amount_basic",
+            itemCat,
+            8,
+            1,
+            Integer.MAX_VALUE,
+            "The amount of items transferred with basic upgrade");
+        itemPipeSpeedImproved = config.getInt(
+            "speed_improved",
+            itemCat,
+            10,
+            1,
+            Integer.MAX_VALUE,
+            "The speed at which items are transferred with improved upgrade");
+        itemPipeAmountImproved = config.getInt(
+            "amount_improved",
+            itemCat,
+            16,
+            1,
+            Integer.MAX_VALUE,
+            "The amount of items transferred with improved upgrade");
+        itemPipeSpeedAdvanced = config.getInt(
+            "speed_advanced",
+            itemCat,
+            5,
+            1,
+            Integer.MAX_VALUE,
+            "The speed at which items are transferred with advanced upgrade");
+        itemPipeAmountAdvanced = config.getInt(
+            "amount_advanced",
+            itemCat,
+            32,
+            1,
+            Integer.MAX_VALUE,
+            "The amount of items transferred with advanced upgrade");
+        itemPipeSpeedUltimate = config.getInt(
+            "speed_ultimate",
+            itemCat,
+            1,
+            1,
+            Integer.MAX_VALUE,
+            "The speed at which items are transferred with ultimate upgrade");
+        itemPipeAmountUltimate = config.getInt(
+            "amount_ultimate",
+            itemCat,
+            64,
+            1,
+            Integer.MAX_VALUE,
+            "The amount of items transferred with ultimate upgrade");
 
-        itemPipeSpeedBasic = builder
-                .comment("The speed at which items are transferred", "A value of 1 means every tick")
-                .defineInRange("item_pipe.speed.basic", 15, 1, Integer.MAX_VALUE);
+        String fluidCat = "fluid_pipe";
+        fluidPipeAmount = config
+            .getInt("amount_no_upgrade", fluidCat, 50, 1, Integer.MAX_VALUE, "The amount of mB transferred each tick");
+        fluidPipeAmountBasic = config.getInt(
+            "amount_basic",
+            fluidCat,
+            100,
+            1,
+            Integer.MAX_VALUE,
+            "The amount of mB transferred each tick with basic upgrade");
+        fluidPipeAmountImproved = config.getInt(
+            "amount_improved",
+            fluidCat,
+            500,
+            1,
+            Integer.MAX_VALUE,
+            "The amount of mB transferred each tick with improved upgrade");
+        fluidPipeAmountAdvanced = config.getInt(
+            "amount_advanced",
+            fluidCat,
+            2000,
+            1,
+            Integer.MAX_VALUE,
+            "The amount of mB transferred each tick with advanced upgrade");
+        fluidPipeAmountUltimate = config.getInt(
+            "amount_ultimate",
+            fluidCat,
+            10000,
+            1,
+            Integer.MAX_VALUE,
+            "The amount of mB transferred each tick with ultimate upgrade");
 
-        itemPipeAmountBasic = builder
-                .comment("The amount of items transferred")
-                .defineInRange("item_pipe.amount.basic", 8, 1, Integer.MAX_VALUE);
+        String energyCat = "energy_pipe";
+        energyPipeAmount = config.getInt(
+            "amount_no_upgrade",
+            energyCat,
+            256,
+            1,
+            Integer.MAX_VALUE,
+            "The amount of RF transferred each tick");
+        energyPipeAmountBasic = config.getInt(
+            "amount_basic",
+            energyCat,
+            1024,
+            1,
+            Integer.MAX_VALUE,
+            "The amount of RF transferred each tick with basic upgrade");
+        energyPipeAmountImproved = config.getInt(
+            "amount_improved",
+            energyCat,
+            8192,
+            1,
+            Integer.MAX_VALUE,
+            "The amount of RF transferred each tick with improved upgrade");
+        energyPipeAmountAdvanced = config.getInt(
+            "amount_advanced",
+            energyCat,
+            32768,
+            1,
+            Integer.MAX_VALUE,
+            "The amount of RF transferred each tick with advanced upgrade");
+        energyPipeAmountUltimate = config.getInt(
+            "amount_ultimate",
+            energyCat,
+            131072,
+            1,
+            Integer.MAX_VALUE,
+            "The amount of RF transferred each tick with ultimate upgrade");
 
-        itemPipeSpeedImproved = builder
-                .comment("The speed at which items are transferred", "A value of 1 means every tick")
-                .defineInRange("item_pipe.speed.improved", 10, 1, Integer.MAX_VALUE);
-
-        itemPipeAmountImproved = builder
-                .comment("The amount of items transferred")
-                .defineInRange("item_pipe.amount.improved", 16, 1, Integer.MAX_VALUE);
-
-        itemPipeSpeedAdvanced = builder
-                .comment("The speed at which items are transferred", "A value of 1 means every tick")
-                .defineInRange("item_pipe.speed.advanced", 5, 1, Integer.MAX_VALUE);
-
-        itemPipeAmountAdvanced = builder
-                .comment("The amount of items transferred")
-                .defineInRange("item_pipe.amount.advanced", 32, 1, Integer.MAX_VALUE);
-
-        itemPipeSpeedUltimate = builder
-                .comment("The speed at which items are transferred", "A value of 1 means every tick")
-                .defineInRange("item_pipe.speed.ultimate", 1, 1, Integer.MAX_VALUE);
-
-        itemPipeAmountUltimate = builder
-                .comment("The amount of items transferred")
-                .defineInRange("item_pipe.amount.ultimate", 64, 1, Integer.MAX_VALUE);
-
-        fluidPipeAmount = builder
-                .comment("The amount of mB transferred each tick")
-                .defineInRange("fluid_pipe.amount.no_upgrade", 50, 1, Integer.MAX_VALUE);
-
-        fluidPipeAmountBasic = builder
-                .comment("The amount of mB transferred each tick")
-                .defineInRange("fluid_pipe.amount.basic", 100, 1, Integer.MAX_VALUE);
-
-        fluidPipeAmountImproved = builder
-                .comment("The amount of mB transferred each tick")
-                .defineInRange("fluid_pipe.amount.improved", 500, 1, Integer.MAX_VALUE);
-
-        fluidPipeAmountAdvanced = builder
-                .comment("The amount of mB transferred each tick")
-                .defineInRange("fluid_pipe.amount.advanced", 2000, 1, Integer.MAX_VALUE);
-
-        fluidPipeAmountUltimate = builder
-                .comment("The amount of mB transferred each tick")
-                .defineInRange("fluid_pipe.amount.ultimate", 10000, 1, Integer.MAX_VALUE);
-
-        energyPipeAmount = builder
-                .comment("The amount of FE transferred each tick")
-                .defineInRange("energy_pipe.amount.no_upgrade", 256, 1, Integer.MAX_VALUE);
-
-        energyPipeAmountBasic = builder
-                .comment("The amount of FE transferred each tick")
-                .defineInRange("energy_pipe.amount.basic", 1024, 1, Integer.MAX_VALUE);
-
-        energyPipeAmountImproved = builder
-                .comment("The amount of FE transferred each tick")
-                .defineInRange("energy_pipe.amount.improved", 8192, 1, Integer.MAX_VALUE);
-
-        energyPipeAmountAdvanced = builder
-                .comment("The amount of FE transferred each tick")
-                .defineInRange("energy_pipe.amount.advanced", 32768, 1, Integer.MAX_VALUE);
-
-        energyPipeAmountUltimate = builder
-                .comment("The amount of FE transferred each tick")
-                .defineInRange("energy_pipe.amount.ultimate", 131072, 1, Integer.MAX_VALUE);
-
-        gasPipeAmount = builder
-                .comment("The amount of mB transferred each tick", "Only available if Mekanism is installed")
-                .defineInRange("gas_pipe.amount.no_upgrade", 200, 1, Integer.MAX_VALUE);
-
-        gasPipeAmountBasic = builder
-                .comment("The amount of mB transferred each tick", "Only available if Mekanism is installed")
-                .defineInRange("gas_pipe.amount.basic", 400, 1, Integer.MAX_VALUE);
-
-        gasPipeAmountImproved = builder
-                .comment("The amount of mB transferred each tick", "Only available if Mekanism is installed")
-                .defineInRange("gas_pipe.amount.improved", 2000, 1, Integer.MAX_VALUE);
-
-        gasPipeAmountAdvanced = builder
-                .comment("The amount of mB transferred each tick", "Only available if Mekanism is installed")
-                .defineInRange("gas_pipe.amount.advanced", 8000, 1, Integer.MAX_VALUE);
-
-        gasPipeAmountUltimate = builder
-                .comment("The amount of mB transferred each tick", "Only available if Mekanism is installed")
-                .defineInRange("gas_pipe.amount.ultimate", 40000, 1, Integer.MAX_VALUE);
+        if (config.hasChanged()) {
+            config.save();
+        }
     }
-
 }

@@ -1,43 +1,118 @@
 package de.maxhenkel.pipez.items;
 
-import de.maxhenkel.pipez.tags.ModItemTags;
-import net.minecraft.ChatFormatting;
-import net.minecraft.network.chat.Component;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.TooltipFlag;
-import net.minecraft.world.item.component.TooltipDisplay;
+import java.util.List;
 
-import java.util.function.Consumer;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.util.EnumChatFormatting;
+import net.minecraft.util.StatCollector;
+import net.minecraft.world.World;
+import net.minecraftforge.oredict.OreDictionary;
 
-public class WrenchItem extends Item {
+import buildcraft.api.tools.IToolWrench;
+import cofh.api.item.IToolHammer;
+import cpw.mods.fml.common.Optional;
+import cpw.mods.fml.relauncher.Side;
+import cpw.mods.fml.relauncher.SideOnly;
+import de.maxhenkel.pipez.ModCreativeTabs;
+import de.maxhenkel.pipez.PipezMod;
+import de.maxhenkel.pipez.blocks.PipeBlock;
 
-    public static final Component WRENCH_TOOLTIP = Component.translatable("tooltip.pipez.wrench").withStyle(ChatFormatting.GRAY);
+@Optional.InterfaceList({
+    @Optional.Interface(iface = "buildcraft.api.tools.IToolWrench", modid = "BuildCraftAPI|tools"),
+    @Optional.Interface(iface = "cofh.api.item.IToolHammer", modid = "CoFHAPI|item") })
+public class WrenchItem extends Item implements IToolWrench, IToolHammer {
 
-    public WrenchItem(Properties properties) {
-        super(properties.stacksTo(1));
+    private static int wrenchOreId = -1;
+
+    public WrenchItem() {
+        setMaxStackSize(1);
+        setUnlocalizedName(PipezMod.MODID + ".wrench");
+        setTextureName(PipezMod.MODID + ":wrench");
+        setCreativeTab(ModCreativeTabs.TAB_PIPEZ);
     }
 
     @Override
-    public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay tooltipDisplay, Consumer<Component> consumer, TooltipFlag flag) {
-        consumer.accept(WRENCH_TOOLTIP);
-        super.appendHoverText(stack, context, tooltipDisplay, consumer, flag);
+    public boolean doesSneakBypassUse(World world, int x, int y, int z, EntityPlayer player) {
+        return world.getBlock(x, y, z) instanceof PipeBlock;
+    }
+
+    @Override
+    @SideOnly(Side.CLIENT)
+    public void addInformation(ItemStack stack, EntityPlayer player, List<String> tooltip, boolean advanced) {
+        tooltip.add(EnumChatFormatting.GRAY + StatCollector.translateToLocal("tooltip.pipez.wrench"));
+        super.addInformation(stack, player, tooltip, advanced);
+    }
+
+    @Override
+    @Optional.Method(modid = "BuildCraftAPI|tools")
+    public boolean canWrench(EntityPlayer player, int x, int y, int z) {
+        return true;
+    }
+
+    @Override
+    @Optional.Method(modid = "BuildCraftAPI|tools")
+    public void wrenchUsed(EntityPlayer player, int x, int y, int z) {
+        player.swingItem();
+    }
+
+    @Override
+    @Optional.Method(modid = "CoFHAPI|item")
+    public boolean isUsable(ItemStack item, EntityLivingBase user, int x, int y, int z) {
+        return true;
+    }
+
+    @Override
+    @Optional.Method(modid = "CoFHAPI|item")
+    public void toolUsed(ItemStack item, EntityLivingBase user, int x, int y, int z) {
+        if (user instanceof EntityPlayer) {
+            user.swingItem();
+        }
     }
 
     public static boolean isWrench(ItemStack stack) {
-        return stack.is(ModItemTags.WRENCH_TAG) || stack.is(ModItemTags.WRENCHES_TAG);
-    }
-
-    public static boolean isHoldingWrench(Player player) {
-        for (InteractionHand hand : InteractionHand.values()) {
-            ItemStack stack = player.getItemInHand(hand);
-            if (isWrench(stack)) {
+        if (stack == null || stack.getItem() == null) {
+            return false;
+        }
+        Item item = stack.getItem();
+        if (item instanceof WrenchItem) {
+            return true;
+        }
+        if (isModWrenchInterface(item)) {
+            return true;
+        }
+        if (wrenchOreId < 0) {
+            wrenchOreId = OreDictionary.getOreID("craftingToolWrench");
+        }
+        for (int id : OreDictionary.getOreIDs(stack)) {
+            if (id == wrenchOreId) {
                 return true;
             }
         }
         return false;
     }
 
+    private static boolean isModWrenchInterface(Item item) {
+        for (Class<?> c = item.getClass(); c != null; c = c.getSuperclass()) {
+            for (Class<?> iface : c.getInterfaces()) {
+                String name = iface.getName();
+                if ("buildcraft.api.tools.IToolWrench".equals(name) || "cofh.api.item.IToolHammer".equals(name)
+                    || "crazypants.enderio.api.tool.ITool".equals(name)
+                    || "ic2.api.tile.IWrenchable".equals(name)
+                    || "appeng.api.implementations.items.IAEWrench".equals(name)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    public static boolean isHoldingWrench(EntityPlayer player) {
+        if (player == null) {
+            return false;
+        }
+        return isWrench(player.getHeldItem());
+    }
 }
