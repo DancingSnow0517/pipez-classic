@@ -256,15 +256,6 @@ public abstract class PipeBlock extends Block {
         world.markBlockForUpdate(x, y, z);
     }
 
-    @Override
-    public void onNeighborChange(IBlockAccess world, int x, int y, int z, int tileX, int tileY, int tileZ) {
-        super.onNeighborChange(world, x, y, z, tileX, tileY, tileZ);
-        if (world instanceof World) {
-            PipeTileEntity.markPipesDirty((World) world, x, y, z);
-            ((World) world).markBlockForUpdate(x, y, z);
-        }
-    }
-
     public boolean onWrenchClicked(World world, int x, int y, int z, EntityPlayer player, int faceHit,
         @Nullable ForgeDirection side) {
         if (!player.isSneaking()) {

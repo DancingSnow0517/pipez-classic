@@ -58,14 +58,6 @@ public class EuPipeBlock extends PipeBlock {
     }
 
     @Override
-    public void onNeighborChange(IBlockAccess world, int x, int y, int z, int tileX, int tileY, int tileZ) {
-        super.onNeighborChange(world, x, y, z, tileX, tileY, tileZ);
-        if (world instanceof World) {
-            syncCableNeighborState((World) world, x, y, z);
-        }
-    }
-
-    @Override
     public void setExtracting(World world, int x, int y, int z, ForgeDirection side, boolean extracting) {
         super.setExtracting(world, x, y, z, side, extracting);
         EuUtils.notifyGtCableUpdate(world, x, y, z);

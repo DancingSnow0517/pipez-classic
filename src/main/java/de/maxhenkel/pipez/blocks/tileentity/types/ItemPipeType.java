@@ -1,7 +1,7 @@
 package de.maxhenkel.pipez.blocks.tileentity.types;
 
-import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -66,10 +66,10 @@ public class ItemPipeType extends PipeType<ItemStack> {
         long worldTime = tileEntity.getWorldObj()
             .getTotalWorldTime();
         for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
-            if (worldTime % getSpeed(tileEntity, side) != 0) {
+            if (!tileEntity.isExtracting(side)) {
                 continue;
             }
-            if (!tileEntity.isExtracting(side)) {
+            if (worldTime % getSpeed(tileEntity, side) != 0) {
                 continue;
             }
             if (!tileEntity.shouldWork(side, this)) {
@@ -95,96 +95,211 @@ public class ItemPipeType extends PipeType<ItemStack> {
 
     protected void insertEqually(PipeLogicTileEntity tileEntity, ForgeDirection side, ForgeDirection sourceSide,
         List<PipeTileEntity.Connection> connections, IInventory source) {
-        if (connections.isEmpty()) {
+        int connCount = connections.size();
+        if (connCount == 0) {
             return;
         }
         int itemsToTransfer = getRate(tileEntity, side);
-        boolean[] inventoriesFull = new boolean[connections.size()];
-        int p = tileEntity.getRoundRobinIndex(side, this) % connections.size();
+        if (itemsToTransfer <= 0) {
+            return;
+        }
         boolean blacklist = tileEntity.getFilterMode(side, this) == UpgradeTileEntity.FilterMode.BLACKLIST;
         List<Filter<?, ?>> filters = tileEntity.getFilters(side, this);
-
-        while (itemsToTransfer > 0 && hasNotInserted(inventoriesFull)) {
-            PipeTileEntity.Connection connection = connections.get(p);
-            IInventory destination = connection.getItemInventory();
-            boolean hasInserted = false;
-            if (destination != null && !inventoriesFull[p]
-                && !InventoryUtils.isFull(destination, connection.getDirection())) {
-                int moved = InventoryUtils.moveItems(
-                    source,
-                    sourceSide,
-                    destination,
-                    connection.getDirection(),
-                    stack -> canInsert(connection, stack, filters) != blacklist,
-                    1);
-                if (moved > 0) {
-                    hasInserted = true;
-                    itemsToTransfer -= moved;
-                }
-            }
-            if (!hasInserted) {
-                inventoriesFull[p] = true;
-            }
-            p = (p + 1) % connections.size();
+        boolean noFilters = filters.isEmpty();
+        if (noFilters && blacklist) {
+            return;
         }
 
-        tileEntity.setRoundRobinIndex(side, this, p);
+        int[] sourceSlots = InventoryUtils.getAccessibleSlots(source, sourceSide);
+        if (sourceSlots.length == 0) {
+            return;
+        }
+        int availableInSource = InventoryUtils.countExtractableItems(source, sourceSide, sourceSlots, itemsToTransfer);
+        if (availableInSource <= 0) {
+            return;
+        }
+        // Prevent unbounded looping with Infinity upgrade on infinite sources + void sinks
+        if (itemsToTransfer == Integer.MAX_VALUE) {
+            itemsToTransfer = availableInSource;
+        }
+
+        IInventory[] destInvs = new IInventory[connCount];
+        int[][] destSlotArrays = new int[connCount][];
+        boolean[] exhausted = new boolean[connCount];
+        boolean[] destDirty = new boolean[connCount];
+        int activeCount = 0;
+
+        for (int i = 0; i < connCount; i++) {
+            PipeTileEntity.Connection connection = connections.get(i);
+            IInventory destination = connection.getItemInventory();
+            if (destination != null) {
+                int[] slots = InventoryUtils.getAccessibleSlots(destination, connection.getDirection());
+                if (slots.length > 0 && !InventoryUtils.isFull(destination, slots)) {
+                    destInvs[i] = destination;
+                    destSlotArrays[i] = slots;
+                    activeCount++;
+                    continue;
+                }
+            }
+            exhausted[i] = true;
+        }
+
+        if (activeCount == 0) {
+            return;
+        }
+
+        boolean sourceDirty = false;
+        int nextP = tileEntity.getRoundRobinIndex(side, this) % connCount;
+
+        while (itemsToTransfer > 0 && activeCount > 0 && availableInSource > 0) {
+            int sweepBudget = Math.min(itemsToTransfer, availableInSource);
+            int remainingInSweep = sweepBudget;
+            int remainingActiveInSweep = activeCount;
+            int startP = nextP;
+            int maxShareSeen = 0;
+            boolean progressed = false;
+
+            for (int offset = 0; offset < connCount && remainingInSweep > 0; offset++) {
+                int idx = (startP + offset) % connCount;
+                if (exhausted[idx]) {
+                    continue;
+                }
+                int share = (remainingInSweep + remainingActiveInSweep - 1) / remainingActiveInSweep;
+                if (share <= 0) {
+                    break;
+                }
+
+                PipeTileEntity.Connection connection = connections.get(idx);
+                Predicate<ItemStack> predicate = noFilters ? null
+                    : stack -> canInsert(connection, stack, filters) != blacklist;
+                int moved = InventoryUtils.moveItemsNoDirty(
+                    source,
+                    sourceSide,
+                    sourceSlots,
+                    destInvs[idx],
+                    connection.getDirection(),
+                    destSlotArrays[idx],
+                    predicate,
+                    share);
+
+                remainingActiveInSweep--;
+                if (moved > 0) {
+                    sourceDirty = true;
+                    destDirty[idx] = true;
+                    itemsToTransfer -= moved;
+                    remainingInSweep -= moved;
+                    progressed = true;
+                    if (share >= maxShareSeen) {
+                        maxShareSeen = share;
+                        nextP = (idx + 1) % connCount;
+                    }
+                }
+                if (moved < share) {
+                    exhausted[idx] = true;
+                    activeCount--;
+                }
+            }
+
+            if (!progressed) {
+                break;
+            }
+            if (itemsToTransfer > 0 && activeCount > 0) {
+                availableInSource = InventoryUtils
+                    .countExtractableItems(source, sourceSide, sourceSlots, itemsToTransfer);
+            }
+        }
+
+        if (sourceDirty) {
+            InventoryUtils.markDirtyIfNeeded(source);
+            for (int i = 0; i < connCount; i++) {
+                if (destDirty[i]) {
+                    InventoryUtils.markDirtyIfNeeded(destInvs[i]);
+                }
+            }
+        }
+        tileEntity.setRoundRobinIndex(side, this, nextP);
     }
 
     protected void insertOrdered(PipeLogicTileEntity tileEntity, ForgeDirection side, ForgeDirection sourceSide,
         List<PipeTileEntity.Connection> connections, IInventory source) {
+        if (connections.isEmpty()) {
+            return;
+        }
         int itemsToTransfer = getRate(tileEntity, side);
+        if (itemsToTransfer <= 0) {
+            return;
+        }
         boolean blacklist = tileEntity.getFilterMode(side, this) == UpgradeTileEntity.FilterMode.BLACKLIST;
         List<Filter<?, ?>> filters = tileEntity.getFilters(side, this);
+        boolean noFilters = filters.isEmpty();
+        if (noFilters && blacklist) {
+            return;
+        }
 
+        int[] sourceSlots = InventoryUtils.getAccessibleSlots(source, sourceSide);
+        if (sourceSlots.length == 0 || InventoryUtils.countExtractableItems(source, sourceSide, sourceSlots, 1) <= 0) {
+            return;
+        }
+
+        boolean sourceDirty = false;
         for (PipeTileEntity.Connection connection : connections) {
             IInventory destination = connection.getItemInventory();
-            if (destination == null || InventoryUtils.isFull(destination, connection.getDirection())) {
+            if (destination == null) {
                 continue;
             }
-            int moved = InventoryUtils.moveItems(
+            int[] destSlots = InventoryUtils.getAccessibleSlots(destination, connection.getDirection());
+            if (destSlots.length == 0 || InventoryUtils.isFull(destination, destSlots)) {
+                continue;
+            }
+            Predicate<ItemStack> predicate = noFilters ? null
+                : stack -> canInsert(connection, stack, filters) != blacklist;
+            int moved = InventoryUtils.moveItemsNoDirty(
                 source,
                 sourceSide,
+                sourceSlots,
                 destination,
                 connection.getDirection(),
-                stack -> canInsert(connection, stack, filters) != blacklist,
+                destSlots,
+                predicate,
                 itemsToTransfer);
-            itemsToTransfer -= moved;
-            if (itemsToTransfer <= 0) {
-                break;
+            if (moved > 0) {
+                sourceDirty = true;
+                InventoryUtils.markDirtyIfNeeded(destination);
+                itemsToTransfer -= moved;
+                if (itemsToTransfer <= 0) {
+                    break;
+                }
             }
+        }
+        if (sourceDirty) {
+            InventoryUtils.markDirtyIfNeeded(source);
         }
     }
 
     @SuppressWarnings("unchecked")
     private boolean canInsert(PipeTileEntity.Connection connection, ItemStack stack, List<Filter<?, ?>> filters) {
-        List<Filter<?, ItemStack>> inverted = new ArrayList<>();
-        List<Filter<?, ItemStack>> regular = new ArrayList<>();
-        for (Filter<?, ?> raw : filters) {
-            Filter<?, ItemStack> f = (Filter<?, ItemStack>) raw;
+        if (filters.isEmpty()) {
+            return true;
+        }
+        boolean hasRegular = false;
+        boolean matchedRegular = false;
+        for (int i = 0, size = filters.size(); i < size; i++) {
+            Filter<?, ItemStack> f = (Filter<?, ItemStack>) filters.get(i);
             if (!matchesConnection(connection, f)) {
                 continue;
             }
             if (f.isInvert()) {
-                inverted.add(f);
+                if (matches(f, stack)) {
+                    return false;
+                }
             } else {
-                regular.add(f);
+                hasRegular = true;
+                if (!matchedRegular && matches(f, stack)) {
+                    matchedRegular = true;
+                }
             }
         }
-        for (Filter<?, ItemStack> filter : inverted) {
-            if (matches(filter, stack)) {
-                return false;
-            }
-        }
-        if (regular.isEmpty()) {
-            return true;
-        }
-        for (Filter<?, ItemStack> filter : regular) {
-            if (matches(filter, stack)) {
-                return true;
-            }
-        }
-        return false;
+        return !hasRegular || matchedRegular;
     }
 
     private boolean matches(Filter<?, ItemStack> filter, ItemStack stack) {
@@ -211,15 +326,6 @@ public class ItemPipeType extends PipeType<ItemStack> {
             return filter.getTag() == null || filter.getTag()
                 .contains(stack);
         }
-    }
-
-    private boolean hasNotInserted(boolean[] inventoriesFull) {
-        for (boolean b : inventoriesFull) {
-            if (!b) {
-                return true;
-            }
-        }
-        return false;
     }
 
     public int getSpeed(PipeLogicTileEntity tileEntity, ForgeDirection direction) {

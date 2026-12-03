@@ -1,6 +1,5 @@
 package de.maxhenkel.pipez.blocks.tileentity.types;
 
-import java.util.ArrayList;
 import java.util.List;
 
 import javax.annotation.Nullable;
@@ -215,33 +214,28 @@ public class FluidPipeType extends PipeType<Fluid> {
 
     @SuppressWarnings("unchecked")
     private boolean canInsert(PipeTileEntity.Connection connection, FluidStack stack, List<Filter<?, ?>> filters) {
-        List<Filter<?, Fluid>> inverted = new ArrayList<>();
-        List<Filter<?, Fluid>> regular = new ArrayList<>();
-        for (Filter<?, ?> raw : filters) {
-            Filter<?, Fluid> f = (Filter<?, Fluid>) raw;
+        if (filters.isEmpty()) {
+            return true;
+        }
+        boolean hasRegular = false;
+        boolean matchedRegular = false;
+        for (int i = 0, size = filters.size(); i < size; i++) {
+            Filter<?, Fluid> f = (Filter<?, Fluid>) filters.get(i);
             if (!matchesConnection(connection, f)) {
                 continue;
             }
             if (f.isInvert()) {
-                inverted.add(f);
+                if (matches(f, stack)) {
+                    return false;
+                }
             } else {
-                regular.add(f);
+                hasRegular = true;
+                if (!matchedRegular && matches(f, stack)) {
+                    matchedRegular = true;
+                }
             }
         }
-        for (Filter<?, Fluid> filter : inverted) {
-            if (matches(filter, stack)) {
-                return false;
-            }
-        }
-        if (regular.isEmpty()) {
-            return true;
-        }
-        for (Filter<?, Fluid> filter : regular) {
-            if (matches(filter, stack)) {
-                return true;
-            }
-        }
-        return false;
+        return !hasRegular || matchedRegular;
     }
 
     private boolean matches(Filter<?, Fluid> filter, FluidStack stack) {

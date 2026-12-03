@@ -1,6 +1,8 @@
 package de.maxhenkel.pipez.blocks.tileentity;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedList;
@@ -33,6 +35,8 @@ public abstract class PipeTileEntity extends TileEntity {
     @Nullable
     protected List<Connection> connectionCache;
     @Nullable
+    protected List<Connection> connectionCacheFurthest;
+    @Nullable
     protected Connection[] extractingConnectionCache;
     protected boolean[] extractingSides;
     protected boolean[] disconnectedSides;
@@ -48,17 +52,35 @@ public abstract class PipeTileEntity extends TileEntity {
         return new BlockPos(xCoord, yCoord, zCoord);
     }
 
+    protected void invalidateConnectionCache() {
+        connectionCache = null;
+        connectionCacheFurthest = null;
+    }
+
     public List<Connection> getConnections() {
         if (worldObj == null || worldObj.isRemote) {
-            return new ArrayList<>();
+            return Collections.emptyList();
         }
         if (connectionCache == null) {
             updateConnectionCache();
             if (connectionCache == null) {
-                return new ArrayList<>();
+                return Collections.emptyList();
             }
         }
         return connectionCache;
+    }
+
+    public List<Connection> getFurthestConnections() {
+        List<Connection> nearest = getConnections();
+        if (nearest.isEmpty()) {
+            return Collections.emptyList();
+        }
+        if (connectionCacheFurthest == null) {
+            List<Connection> furthest = new ArrayList<>(nearest);
+            furthest.sort((o1, o2) -> Integer.compare(o2.getDistance(), o1.getDistance()));
+            connectionCacheFurthest = furthest;
+        }
+        return connectionCacheFurthest;
     }
 
     @Nullable
@@ -119,7 +141,7 @@ public abstract class PipeTileEntity extends TileEntity {
             TileEntity te = world.getTileEntity(p.getX(), p.getY(), p.getZ());
             if (te instanceof PipeTileEntity) {
                 PipeTileEntity pipe = (PipeTileEntity) te;
-                pipe.connectionCache = null;
+                pipe.invalidateConnectionCache();
                 pipe.extractingConnectionCache = null;
             }
         }
@@ -153,16 +175,16 @@ public abstract class PipeTileEntity extends TileEntity {
 
     private void updateConnectionCache() {
         if (worldObj == null || worldObj.isRemote) {
-            connectionCache = null;
+            invalidateConnectionCache();
             return;
         }
         Block block = worldObj.getBlock(xCoord, yCoord, zCoord);
         if (!(block instanceof PipeBlock)) {
-            connectionCache = null;
+            invalidateConnectionCache();
             return;
         }
         if (!isExtracting()) {
-            connectionCache = null;
+            invalidateConnectionCache();
             return;
         }
 
@@ -182,7 +204,10 @@ public abstract class PipeTileEntity extends TileEntity {
             addToQueue(worldObj, current, queue, distances, visited, connections, distance);
         }
 
-        connectionCache = new ArrayList<>(connections.values());
+        List<Connection> sorted = new ArrayList<>(connections.values());
+        sorted.sort(Comparator.comparingInt(Connection::getDistance));
+        connectionCache = sorted;
+        connectionCacheFurthest = null;
     }
 
     private void updateExtractingConnectionCache() {
@@ -258,7 +283,7 @@ public abstract class PipeTileEntity extends TileEntity {
         if (invalidateCountdown >= 0) {
             invalidateCountdown--;
             if (invalidateCountdown <= 0) {
-                connectionCache = null;
+                invalidateConnectionCache();
                 extractingConnectionCache = null;
             }
         }
@@ -298,7 +323,7 @@ public abstract class PipeTileEntity extends TileEntity {
         }
         extractingSides[side.ordinal()] = extracting;
         extractingConnectionCache = null;
-        connectionCache = null;
+        invalidateConnectionCache();
         markDirty();
         syncData();
     }
@@ -315,7 +340,7 @@ public abstract class PipeTileEntity extends TileEntity {
             return;
         }
         disconnectedSides[side.ordinal()] = disconnected;
-        connectionCache = null;
+        invalidateConnectionCache();
         markDirty();
         syncData();
     }
@@ -410,14 +435,7 @@ public abstract class PipeTileEntity extends TileEntity {
 
         @Nullable
         public IInventory getItemInventory() {
-            if (!world.blockExists(pos.getX(), pos.getY(), pos.getZ())) {
-                return null;
-            }
-            TileEntity te = world.getTileEntity(pos.getX(), pos.getY(), pos.getZ());
-            if (te instanceof PipeTileEntity) {
-                return null;
-            }
-            return InventoryUtils.getInventory(world, pos.getX(), pos.getY(), pos.getZ());
+            return InventoryUtils.fromTileEntity(getTileEntity());
         }
 
         @Nullable

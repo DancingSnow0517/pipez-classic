@@ -2,7 +2,6 @@ package de.maxhenkel.pipez.blocks.tileentity;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 
 import javax.annotation.Nullable;
@@ -201,19 +200,17 @@ public abstract class UpgradeTileEntity extends PipeTileEntity {
 
     public List<PipeTileEntity.Connection> getSortedConnections(ForgeDirection side, PipeType<?> pipeType) {
         Distribution distribution = getDistribution(side, pipeType);
-        List<PipeTileEntity.Connection> list = new ArrayList<>(getConnections());
         switch (distribution) {
             case FURTHEST:
-                list.sort((o1, o2) -> Integer.compare(o2.getDistance(), o1.getDistance()));
-                return list;
+                return getFurthestConnections();
             case RANDOM:
+                List<PipeTileEntity.Connection> list = new ArrayList<>(getConnections());
                 Collections.shuffle(list);
                 return list;
             case NEAREST:
             case ROUND_ROBIN:
             default:
-                list.sort(Comparator.comparingInt(PipeTileEntity.Connection::getDistance));
-                return list;
+                return getConnections();
         }
     }
 
