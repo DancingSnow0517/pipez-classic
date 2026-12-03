@@ -58,7 +58,7 @@ public class EuPipeType extends PipeType<Void> {
 
     @Override
     public ItemStack getIcon() {
-        return new ItemStack(ModBlocks.getEuPipe(EuTier.LV));
+        return ModBlocks.createEuPipeStack(EuTier.LV, 1);
     }
 
     @Override

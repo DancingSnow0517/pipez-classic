@@ -3,11 +3,16 @@ package de.maxhenkel.pipez.items;
 import java.util.ArrayList;
 import java.util.List;
 
+import javax.annotation.Nullable;
+
+import net.minecraft.client.renderer.texture.IIconRegister;
+import net.minecraft.creativetab.CreativeTabs;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.EnumChatFormatting;
+import net.minecraft.util.IIcon;
 import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
 
@@ -26,17 +31,60 @@ public class UpgradeItem extends Item {
 
     public static final String[] CONFIG_KEYS = new String[] { "Item", "Fluid", "Energy", "Eu" };
 
-    private final Upgrade tier;
+    @SideOnly(Side.CLIENT)
+    private IIcon[] icons;
 
-    public UpgradeItem(Upgrade tier) {
-        this.tier = tier;
-        setUnlocalizedName(PipezMod.MODID + "." + tier.getName() + "_upgrade");
-        setTextureName(PipezMod.MODID + ":" + tier.getName() + "_upgrade");
+    public UpgradeItem() {
+        setHasSubtypes(true);
+        setMaxDamage(0);
+        setUnlocalizedName(PipezMod.MODID + ".upgrade");
         setCreativeTab(ModCreativeTabs.TAB_PIPEZ);
     }
 
-    public Upgrade getTier() {
-        return tier;
+    public static Upgrade getTier(int damage) {
+        Upgrade[] values = Upgrade.values();
+        return damage >= 0 && damage < values.length ? values[damage] : Upgrade.BASIC;
+    }
+
+    @Nullable
+    public static Upgrade getTier(@Nullable ItemStack stack) {
+        if (stack == null || !(stack.getItem() instanceof UpgradeItem)) {
+            return null;
+        }
+        return getTier(stack.getItemDamage());
+    }
+
+    @Override
+    public String getUnlocalizedName(ItemStack stack) {
+        return "item." + PipezMod.MODID + "." + getTier(stack.getItemDamage()).getName() + "_upgrade";
+    }
+
+    @Override
+    @SideOnly(Side.CLIENT)
+    public void registerIcons(IIconRegister reg) {
+        Upgrade[] values = Upgrade.values();
+        icons = new IIcon[values.length];
+        for (int i = 0; i < values.length; i++) {
+            icons[i] = reg.registerIcon(PipezMod.MODID + ":" + values[i].getName() + "_upgrade");
+        }
+    }
+
+    @Override
+    @SideOnly(Side.CLIENT)
+    public IIcon getIconFromDamage(int damage) {
+        if (icons == null) {
+            return null;
+        }
+        return icons[getTier(damage).ordinal()];
+    }
+
+    @Override
+    @SideOnly(Side.CLIENT)
+    @SuppressWarnings({ "unchecked", "rawtypes" })
+    public void getSubItems(Item item, CreativeTabs tab, List list) {
+        for (Upgrade upgrade : Upgrade.values()) {
+            list.add(new ItemStack(item, 1, upgrade.ordinal()));
+        }
     }
 
     @Override
@@ -48,7 +96,7 @@ public class UpgradeItem extends Item {
     @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, EntityPlayer player, List<String> tooltip, boolean advanced) {
         super.addInformation(stack, player, tooltip, advanced);
-        addRateTooltips(tooltip);
+        addRateTooltips(getTier(stack.getItemDamage()), tooltip);
         NBTTagCompound tag = stack.getTagCompound();
         if (tag == null) {
             return;
@@ -75,7 +123,7 @@ public class UpgradeItem extends Item {
     }
 
     @SideOnly(Side.CLIENT)
-    private void addRateTooltips(List<String> tooltip) {
+    private void addRateTooltips(Upgrade tier, List<String> tooltip) {
         String unlimited = StatCollector.translateToLocal("tooltip.pipez.rate.infinity");
         boolean isInfinity = tier == Upgrade.INFINITY;
         EnumChatFormatting itemColor = isInfinity ? EnumChatFormatting.LIGHT_PURPLE : EnumChatFormatting.YELLOW;

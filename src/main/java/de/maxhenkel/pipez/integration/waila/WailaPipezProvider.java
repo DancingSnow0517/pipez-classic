@@ -28,13 +28,14 @@ public class WailaPipezProvider implements IWailaDataProvider {
     public static final WailaPipezProvider INSTANCE = new WailaPipezProvider();
 
     public static void callbackRegister(IWailaRegistrar registrar) {
+        registrar.registerStackProvider(INSTANCE, PipeBlock.class);
         registrar.registerBodyProvider(INSTANCE, PipeBlock.class);
         registrar.registerNBTProvider(INSTANCE, PipeBlock.class);
     }
 
     @Override
     public ItemStack getWailaStack(IWailaDataAccessor accessor, IWailaConfigHandler config) {
-        return null;
+        return new ItemStack(accessor.getBlock(), 1, PipeBlock.getVariant(accessor.getMetadata()));
     }
 
     @Override

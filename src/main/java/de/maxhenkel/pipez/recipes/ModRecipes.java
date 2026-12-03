@@ -13,7 +13,9 @@ import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.registry.GameRegistry;
 import de.maxhenkel.pipez.EuTier;
 import de.maxhenkel.pipez.PipezMod;
+import de.maxhenkel.pipez.Upgrade;
 import de.maxhenkel.pipez.blocks.ModBlocks;
+import de.maxhenkel.pipez.blocks.PipeBlock;
 import de.maxhenkel.pipez.items.ModItems;
 import gregtech.api.enums.GTValues;
 import gregtech.api.enums.Materials;
@@ -29,7 +31,7 @@ public final class ModRecipes {
     public static void init() {
         GameRegistry.addRecipe(
             new ShapedOreRecipe(
-                new ItemStack(ModBlocks.ITEM_PIPE, 16),
+                ModBlocks.createPipeStack(PipeBlock.ITEM, 16),
                 "III",
                 "DRD",
                 "III",
@@ -42,7 +44,7 @@ public final class ModRecipes {
 
         GameRegistry.addRecipe(
             new ShapedOreRecipe(
-                new ItemStack(ModBlocks.FLUID_PIPE, 16),
+                ModBlocks.createPipeStack(PipeBlock.FLUID, 16),
                 "III",
                 "BRB",
                 "III",
@@ -55,7 +57,7 @@ public final class ModRecipes {
 
         GameRegistry.addRecipe(
             new ShapedOreRecipe(
-                new ItemStack(ModBlocks.ENERGY_PIPE, 16),
+                ModBlocks.createPipeStack(PipeBlock.ENERGY, 16),
                 "III",
                 "BRB",
                 "III",
@@ -68,16 +70,16 @@ public final class ModRecipes {
 
         GameRegistry.addRecipe(
             new ShapedOreRecipe(
-                new ItemStack(ModBlocks.UNIVERSAL_PIPE, 6),
+                ModBlocks.createPipeStack(PipeBlock.UNIVERSAL, 6),
                 "IEF",
                 "MRM",
                 "IEF",
                 'I',
-                ModBlocks.ITEM_PIPE,
+                ModBlocks.createPipeStack(PipeBlock.ITEM, 1),
                 'E',
-                ModBlocks.ENERGY_PIPE,
+                ModBlocks.createPipeStack(PipeBlock.ENERGY, 1),
                 'F',
-                ModBlocks.FLUID_PIPE,
+                ModBlocks.createPipeStack(PipeBlock.FLUID, 1),
                 'R',
                 "blockRedstone",
                 'M',
@@ -111,7 +113,7 @@ public final class ModRecipes {
 
         GameRegistry.addRecipe(
             new ShapedOreRecipe(
-                new ItemStack(ModItems.BASIC_UPGRADE, 1),
+                ModItems.createUpgradeStack(Upgrade.BASIC, 1),
                 "INI",
                 "NRN",
                 "INI",
@@ -124,7 +126,7 @@ public final class ModRecipes {
 
         GameRegistry.addRecipe(
             new ShapedOreRecipe(
-                new ItemStack(ModItems.IMPROVED_UPGRADE, 1),
+                ModItems.createUpgradeStack(Upgrade.IMPROVED, 1),
                 "GRG",
                 "RUR",
                 "GRG",
@@ -133,11 +135,11 @@ public final class ModRecipes {
                 'R',
                 "dustRedstone",
                 'U',
-                ModItems.BASIC_UPGRADE));
+                ModItems.createUpgradeStack(Upgrade.BASIC, 1)));
 
         GameRegistry.addRecipe(
             new ShapedOreRecipe(
-                new ItemStack(ModItems.ADVANCED_UPGRADE, 1),
+                ModItems.createUpgradeStack(Upgrade.ADVANCED, 1),
                 "DRD",
                 "RUR",
                 "DRD",
@@ -146,11 +148,11 @@ public final class ModRecipes {
                 'R',
                 "blockRedstone",
                 'U',
-                ModItems.IMPROVED_UPGRADE));
+                ModItems.createUpgradeStack(Upgrade.IMPROVED, 1)));
 
         GameRegistry.addRecipe(
             new ShapedOreRecipe(
-                new ItemStack(ModItems.ULTIMATE_UPGRADE, 1),
+                ModItems.createUpgradeStack(Upgrade.ULTIMATE, 1),
                 "NRN",
                 "RUR",
                 "NRN",
@@ -159,7 +161,7 @@ public final class ModRecipes {
                 'R',
                 "blockRedstone",
                 'U',
-                ModItems.ADVANCED_UPGRADE));
+                ModItems.createUpgradeStack(Upgrade.ADVANCED, 1)));
 
         if (Loader.isModLoaded("gregtech")) {
             GregTechBridge.registerEuPipeRecipes();
@@ -231,7 +233,7 @@ public final class ModRecipes {
                 }
                 GTValues.RA.stdBuilder()
                     .itemInputs(plate, cable)
-                    .itemOutputs(new ItemStack(ModBlocks.getEuPipe(tier), 16))
+                    .itemOutputs(ModBlocks.createEuPipeStack(tier, 16))
                     .duration(10 * GTRecipeBuilder.SECONDS)
                     .eut(GTValues.VP[tier.getTierIndex()])
                     .addTo(RecipeMaps.assemblerRecipes);

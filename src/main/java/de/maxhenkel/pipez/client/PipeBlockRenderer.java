@@ -56,7 +56,8 @@ public class PipeBlockRenderer implements ISimpleBlockRenderingHandler {
             return false;
         }
         PipeBlock pipeBlock = (PipeBlock) block;
-        IIcon icon = renderer.hasOverrideBlockTexture() ? renderer.overrideBlockTexture : block.getIcon(0, 0);
+        IIcon icon = renderer.hasOverrideBlockTexture() ? renderer.overrideBlockTexture
+            : block.getIcon(0, world.getBlockMetadata(x, y, z));
         if (icon == null) {
             return false;
         }

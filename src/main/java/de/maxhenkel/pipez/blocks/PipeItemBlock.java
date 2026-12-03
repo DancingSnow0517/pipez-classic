@@ -14,10 +14,22 @@ import cpw.mods.fml.relauncher.SideOnly;
 import de.maxhenkel.pipez.EuTier;
 import de.maxhenkel.pipez.PipezMod;
 
-public class EuPipeItemBlock extends ItemBlock {
+public class PipeItemBlock extends ItemBlock {
 
-    public EuPipeItemBlock(Block block) {
+    public PipeItemBlock(Block block) {
         super(block);
+        setHasSubtypes(true);
+        setMaxDamage(0);
+    }
+
+    @Override
+    public int getMetadata(int damage) {
+        return PipeBlock.getVariant(damage);
+    }
+
+    @Override
+    public String getUnlocalizedName(ItemStack stack) {
+        return "tile." + PipezMod.MODID + "." + PipeBlock.getVariantName(stack.getItemDamage());
     }
 
     @Override
@@ -25,8 +37,8 @@ public class EuPipeItemBlock extends ItemBlock {
     @SuppressWarnings({ "unchecked", "rawtypes" })
     public void addInformation(ItemStack stack, EntityPlayer player, List tooltip, boolean advanced) {
         super.addInformation(stack, player, tooltip, advanced);
-        if (field_150939_a instanceof EuPipeBlock) {
-            EuTier tier = ((EuPipeBlock) field_150939_a).getTier();
+        EuTier tier = PipeBlock.getEuTier(stack.getItemDamage());
+        if (tier != null) {
             tooltip.add(
                 EnumChatFormatting.GRAY + StatCollector.translateToLocalFormatted(
                     "tooltip.pipez.eu.voltage",

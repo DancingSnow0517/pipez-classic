@@ -7,28 +7,56 @@ import javax.annotation.Nullable;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
+import net.minecraft.client.renderer.texture.IIconRegister;
+import net.minecraft.creativetab.CreativeTabs;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.inventory.IInventory;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.IIcon;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
+import net.minecraftforge.fluids.IFluidHandler;
 
+import cpw.mods.fml.relauncher.Side;
+import cpw.mods.fml.relauncher.SideOnly;
 import de.maxhenkel.pipez.CommonProxy;
+import de.maxhenkel.pipez.EuTier;
 import de.maxhenkel.pipez.ModCreativeTabs;
 import de.maxhenkel.pipez.PipezMod;
+import de.maxhenkel.pipez.blocks.tileentity.EnergyPipeTileEntity;
+import de.maxhenkel.pipez.blocks.tileentity.EuPipeTileEntity;
+import de.maxhenkel.pipez.blocks.tileentity.FluidPipeTileEntity;
+import de.maxhenkel.pipez.blocks.tileentity.ItemPipeTileEntity;
 import de.maxhenkel.pipez.blocks.tileentity.PipeLogicTileEntity;
 import de.maxhenkel.pipez.blocks.tileentity.PipeTileEntity;
+import de.maxhenkel.pipez.blocks.tileentity.UniversalPipeTileEntity;
 import de.maxhenkel.pipez.blocks.tileentity.UpgradeTileEntity;
 import de.maxhenkel.pipez.gui.PipezGuiHandler;
 import de.maxhenkel.pipez.items.UpgradeItem;
 import de.maxhenkel.pipez.items.WrenchItem;
+import de.maxhenkel.pipez.utils.EuUtils;
+import de.maxhenkel.pipez.utils.RfUtils;
 
-public abstract class PipeBlock extends Block {
+public class PipeBlock extends Block {
+
+    public static final int ITEM = 0;
+    public static final int FLUID = 1;
+    public static final int ENERGY = 2;
+    public static final int UNIVERSAL = 3;
+    public static final int EU_START = 4;
+    public static final int VARIANT_COUNT = EU_START + EuTier.values().length;
+
+    public static final int VARIANT_MASK = 0x1F;
+    public static final int HAS_DATA_BIT = 0x20;
+
+    private static final String[] VARIANT_NAMES = buildVariantNames();
 
     public static final double CORE_MIN = 5.0D / 16.0D;
     public static final double CORE_MAX = 11.0D / 16.0D;
@@ -93,15 +121,98 @@ public abstract class PipeBlock extends Block {
             .getBoundingBox(CORE_MAX, EXTRACT_MIN, EXTRACT_MIN, 1.0D, EXTRACT_MAX, EXTRACT_MAX);
     }
 
-    protected PipeBlock(String name) {
+    @SideOnly(Side.CLIENT)
+    private IIcon[] icons;
+
+    public PipeBlock() {
         super(Material.iron);
         setHardness(0.5F);
         setResistance(5.0F);
         setStepSound(soundTypeMetal);
         setHarvestLevel("pickaxe", 0);
-        setBlockName(PipezMod.MODID + "." + name);
-        setBlockTextureName(PipezMod.MODID + ":" + name);
+        setBlockName(PipezMod.MODID + ".pipe");
         setCreativeTab(ModCreativeTabs.TAB_PIPEZ);
+    }
+
+    private static String[] buildVariantNames() {
+        String[] names = new String[VARIANT_COUNT];
+        names[ITEM] = "item_pipe";
+        names[FLUID] = "fluid_pipe";
+        names[ENERGY] = "energy_pipe";
+        names[UNIVERSAL] = "universal_pipe";
+        EuTier[] tiers = EuTier.values();
+        for (int i = 0; i < tiers.length; i++) {
+            names[EU_START + i] = tiers[i].getBlockName();
+        }
+        return names;
+    }
+
+    public static int getVariant(int meta) {
+        int variant = meta & VARIANT_MASK;
+        return variant >= 0 && variant < VARIANT_COUNT ? variant : ITEM;
+    }
+
+    public static String getVariantName(int meta) {
+        return VARIANT_NAMES[getVariant(meta)];
+    }
+
+    public static boolean isEuVariant(int meta) {
+        int variant = getVariant(meta);
+        return variant >= EU_START && variant < VARIANT_COUNT;
+    }
+
+    @Nullable
+    public static EuTier getEuTier(int meta) {
+        int variant = getVariant(meta);
+        if (variant >= EU_START && variant < VARIANT_COUNT) {
+            return EuTier.values()[variant - EU_START];
+        }
+        return null;
+    }
+
+    public static int getMetaForEuTier(EuTier tier) {
+        return EU_START + tier.ordinal();
+    }
+
+    public static boolean hasDataTileEntity(int meta) {
+        return isEuVariant(meta) || (meta & HAS_DATA_BIT) != 0;
+    }
+
+    @Override
+    @SideOnly(Side.CLIENT)
+    public void registerBlockIcons(IIconRegister reg) {
+        icons = new IIcon[VARIANT_COUNT];
+        for (int i = 0; i < VARIANT_COUNT; i++) {
+            icons[i] = reg.registerIcon(PipezMod.MODID + ":" + VARIANT_NAMES[i]);
+        }
+    }
+
+    @Override
+    @SideOnly(Side.CLIENT)
+    public IIcon getIcon(int side, int meta) {
+        if (icons == null) {
+            return null;
+        }
+        return icons[getVariant(meta)];
+    }
+
+    @Override
+    @SideOnly(Side.CLIENT)
+    @SuppressWarnings({ "unchecked", "rawtypes" })
+    public void getSubBlocks(Item item, CreativeTabs tab, List list) {
+        for (int i = 0; i < VARIANT_COUNT; i++) {
+            list.add(new ItemStack(item, 1, i));
+        }
+    }
+
+    @Override
+    public int damageDropped(int meta) {
+        return getVariant(meta);
+    }
+
+    @Override
+    public int getDamageValue(World world, int x, int y, int z) {
+        return getVariant(world.getBlockMetadata(x, y, z));
     }
 
     @Override
@@ -121,16 +232,37 @@ public abstract class PipeBlock extends Block {
 
     @Override
     public boolean hasTileEntity(int metadata) {
-        return metadata != 0;
+        return hasDataTileEntity(metadata);
     }
 
     @Nullable
     @Override
-    public abstract TileEntity createTileEntity(World world, int metadata);
+    public TileEntity createTileEntity(World world, int metadata) {
+        if (!hasTileEntity(metadata)) {
+            return null;
+        }
+        int variant = getVariant(metadata);
+        if (variant >= EU_START) {
+            return new EuPipeTileEntity();
+        }
+        switch (variant) {
+            case ITEM:
+                return new ItemPipeTileEntity();
+            case FLUID:
+                return new FluidPipeTileEntity();
+            case ENERGY:
+                return new EnergyPipeTileEntity();
+            case UNIVERSAL:
+                return new UniversalPipeTileEntity();
+            default:
+                return new ItemPipeTileEntity();
+        }
+    }
 
     @Nullable
     public PipeTileEntity getTileEntity(IBlockAccess world, int x, int y, int z) {
-        if (world.getBlockMetadata(x, y, z) == 0) {
+        int meta = world.getBlockMetadata(x, y, z);
+        if (!hasTileEntity(meta)) {
             return null;
         }
         TileEntity te = world.getTileEntity(x, y, z);
@@ -151,13 +283,25 @@ public abstract class PipeBlock extends Block {
     }
 
     public void setHasData(World world, int x, int y, int z, boolean hasData) {
-        int newMeta = hasData ? 1 : 0;
-        if (world.getBlockMetadata(x, y, z) != newMeta) {
+        int meta = world.getBlockMetadata(x, y, z);
+        if (isEuVariant(meta)) {
+            if (world.getTileEntity(x, y, z) == null) {
+                TileEntity te = createTileEntity(world, meta);
+                if (te != null) {
+                    world.setTileEntity(x, y, z, te);
+                }
+            }
+            world.markBlockForUpdate(x, y, z);
+            return;
+        }
+        int variant = getVariant(meta);
+        int newMeta = hasData ? (variant | HAS_DATA_BIT) : variant;
+        if (meta != newMeta) {
             world.setBlockMetadataWithNotify(x, y, z, newMeta, 3);
         }
         if (hasData) {
             if (world.getTileEntity(x, y, z) == null) {
-                TileEntity te = createTileEntity(world, 1);
+                TileEntity te = createTileEntity(world, newMeta);
                 if (te != null) {
                     world.setTileEntity(x, y, z, te);
                 }
@@ -186,6 +330,9 @@ public abstract class PipeBlock extends Block {
         }
         world.markBlockForUpdate(x, y, z);
         world.notifyBlocksOfNeighborChange(x, y, z, this);
+        if (isEuVariant(world.getBlockMetadata(x, y, z))) {
+            EuUtils.notifyGtCableUpdate(world, x, y, z);
+        }
     }
 
     public void setDisconnected(World world, int x, int y, int z, ForgeDirection side, boolean disconnected) {
@@ -206,6 +353,9 @@ public abstract class PipeBlock extends Block {
         }
         world.markBlockForUpdate(x, y, z);
         world.notifyBlocksOfNeighborChange(x, y, z, this);
+        if (isEuVariant(world.getBlockMetadata(x, y, z))) {
+            EuUtils.notifyGtCableUpdate(world, x, y, z);
+        }
     }
 
     public boolean isConnected(IBlockAccess world, int x, int y, int z, ForgeDirection facing) {
@@ -227,16 +377,47 @@ public abstract class PipeBlock extends Block {
         return isPipe(world, x, y, z, facing) || canConnectTo(world, x, y, z, facing);
     }
 
-    public abstract boolean canConnectTo(IBlockAccess world, int x, int y, int z, ForgeDirection facing);
+    public boolean canConnectTo(IBlockAccess world, int x, int y, int z, ForgeDirection facing) {
+        TileEntity te = world.getTileEntity(x + facing.offsetX, y + facing.offsetY, z + facing.offsetZ);
+        if (te == null || te instanceof PipeTileEntity) {
+            return false;
+        }
+        int variant = getVariant(world.getBlockMetadata(x, y, z));
+        if (variant >= EU_START) {
+            return EuUtils.canConnectEu(te, facing.getOpposite());
+        }
+        switch (variant) {
+            case ITEM:
+                return te instanceof IInventory;
+            case FLUID:
+                return te instanceof IFluidHandler;
+            case ENERGY:
+                return RfUtils.canConnectEnergy(te, facing.getOpposite());
+            case UNIVERSAL:
+                return te instanceof IInventory || te instanceof IFluidHandler
+                    || RfUtils.canConnectEnergy(te, facing.getOpposite());
+            default:
+                return false;
+        }
+    }
 
     public boolean isPipe(IBlockAccess world, int x, int y, int z, ForgeDirection facing) {
-        return world.getBlock(x + facing.offsetX, y + facing.offsetY, z + facing.offsetZ) == this;
+        int nx = x + facing.offsetX;
+        int ny = y + facing.offsetY;
+        int nz = z + facing.offsetZ;
+        if (world.getBlock(nx, ny, nz) != this) {
+            return false;
+        }
+        return getVariant(world.getBlockMetadata(x, y, z)) == getVariant(world.getBlockMetadata(nx, ny, nz));
     }
 
     @Override
     public void onBlockAdded(World world, int x, int y, int z) {
         super.onBlockAdded(world, x, y, z);
         PipeTileEntity.markPipesDirty(world, x, y, z);
+        if (isEuVariant(world.getBlockMetadata(x, y, z))) {
+            EuUtils.notifyGtCableUpdate(world, x, y, z);
+        }
     }
 
     @Override
@@ -247,6 +428,9 @@ public abstract class PipeBlock extends Block {
         }
         super.breakBlock(world, x, y, z, block, meta);
         PipeTileEntity.markPipesDirtyAround(world, x, y, z);
+        if (isEuVariant(meta)) {
+            EuUtils.notifyGtCableUpdate(world, x, y, z);
+        }
     }
 
     @Override
@@ -265,10 +449,7 @@ public abstract class PipeBlock extends Block {
             return true;
         }
         if (side != null && side != ForgeDirection.UNKNOWN) {
-            int nx = x + side.offsetX;
-            int ny = y + side.offsetY;
-            int nz = z + side.offsetZ;
-            if (world.getBlock(nx, ny, nz) != this) {
+            if (!isPipe(world, x, y, z, side)) {
                 boolean extracting = isExtracting(world, x, y, z, side);
                 if (extracting) {
                     setExtracting(world, x, y, z, side, false);
@@ -287,7 +468,7 @@ public abstract class PipeBlock extends Block {
                 int nx = x + reconnectSide.offsetX;
                 int ny = y + reconnectSide.offsetY;
                 int nz = z + reconnectSide.offsetZ;
-                if (world.getBlock(nx, ny, nz) != this) {
+                if (!isPipe(world, x, y, z, reconnectSide)) {
                     setExtracting(world, x, y, z, reconnectSide, false);
                     if (isAbleToConnect(world, x, y, z, reconnectSide)) {
                         setDisconnected(world, x, y, z, reconnectSide, false);

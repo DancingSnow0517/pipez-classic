@@ -18,6 +18,7 @@ import de.maxhenkel.pipez.FluidFilter;
 import de.maxhenkel.pipez.PipezMod;
 import de.maxhenkel.pipez.Upgrade;
 import de.maxhenkel.pipez.blocks.ModBlocks;
+import de.maxhenkel.pipez.blocks.PipeBlock;
 import de.maxhenkel.pipez.blocks.tileentity.PipeLogicTileEntity;
 import de.maxhenkel.pipez.blocks.tileentity.PipeTileEntity;
 import de.maxhenkel.pipez.blocks.tileentity.UpgradeTileEntity;
@@ -49,7 +50,7 @@ public class FluidPipeType extends PipeType<Fluid> {
 
     @Override
     public ItemStack getIcon() {
-        return new ItemStack(ModBlocks.FLUID_PIPE);
+        return ModBlocks.createPipeStack(PipeBlock.FLUID, 1);
     }
 
     @Override

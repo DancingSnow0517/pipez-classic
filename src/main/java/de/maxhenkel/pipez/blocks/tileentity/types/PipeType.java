@@ -81,10 +81,7 @@ public abstract class PipeType<T> {
 
     @Nullable
     protected Upgrade getUpgrade(@Nullable ItemStack stack) {
-        if (stack == null || !(stack.getItem() instanceof UpgradeItem)) {
-            return null;
-        }
-        return ((UpgradeItem) stack.getItem()).getTier();
+        return UpgradeItem.getTier(stack);
     }
 
     protected NBTTagCompound getOrCreateTypeTag(ItemStack stack) {

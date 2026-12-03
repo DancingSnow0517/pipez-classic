@@ -16,6 +16,7 @@ import de.maxhenkel.pipez.ItemFilter;
 import de.maxhenkel.pipez.PipezMod;
 import de.maxhenkel.pipez.Upgrade;
 import de.maxhenkel.pipez.blocks.ModBlocks;
+import de.maxhenkel.pipez.blocks.PipeBlock;
 import de.maxhenkel.pipez.blocks.tileentity.PipeLogicTileEntity;
 import de.maxhenkel.pipez.blocks.tileentity.PipeTileEntity;
 import de.maxhenkel.pipez.blocks.tileentity.UpgradeTileEntity;
@@ -53,7 +54,7 @@ public class ItemPipeType extends PipeType<ItemStack> {
 
     @Override
     public ItemStack getIcon() {
-        return new ItemStack(ModBlocks.ITEM_PIPE);
+        return ModBlocks.createPipeStack(PipeBlock.ITEM, 1);
     }
 
     @Override

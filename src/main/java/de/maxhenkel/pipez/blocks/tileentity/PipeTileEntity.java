@@ -41,7 +41,8 @@ public abstract class PipeTileEntity extends TileEntity {
     protected boolean[] extractingSides;
     protected boolean[] disconnectedSides;
 
-    private int invalidateCountdown = -1;
+    private boolean needsPostLoadInvalidate;
+    private long postLoadInvalidateTick = -1L;
 
     public PipeTileEntity() {
         extractingSides = new boolean[6];
@@ -57,10 +58,26 @@ public abstract class PipeTileEntity extends TileEntity {
         connectionCacheFurthest = null;
     }
 
+    private void checkPostLoadInvalidation() {
+        if (!needsPostLoadInvalidate || worldObj == null || worldObj.isRemote) {
+            return;
+        }
+        long now = worldObj.getTotalWorldTime();
+        if (postLoadInvalidateTick < 0L) {
+            postLoadInvalidateTick = now + 10L;
+        } else if (now >= postLoadInvalidateTick) {
+            needsPostLoadInvalidate = false;
+            postLoadInvalidateTick = -1L;
+            invalidateConnectionCache();
+            extractingConnectionCache = null;
+        }
+    }
+
     public List<Connection> getConnections() {
         if (worldObj == null || worldObj.isRemote) {
             return Collections.emptyList();
         }
+        checkPostLoadInvalidation();
         if (connectionCache == null) {
             updateConnectionCache();
             if (connectionCache == null) {
@@ -88,6 +105,7 @@ public abstract class PipeTileEntity extends TileEntity {
         if (worldObj == null || worldObj.isRemote || side == ForgeDirection.UNKNOWN) {
             return null;
         }
+        checkPostLoadInvalidation();
         if (extractingConnectionCache == null) {
             updateExtractingConnectionCache();
             if (extractingConnectionCache == null) {
@@ -275,18 +293,18 @@ public abstract class PipeTileEntity extends TileEntity {
     @Override
     public boolean shouldRefresh(Block oldBlock, Block newBlock, int oldMeta, int newMeta, World world, int x, int y,
         int z) {
-        return oldBlock != newBlock || newMeta == 0;
+        if (oldBlock != newBlock) {
+            return true;
+        }
+        if (PipeBlock.getVariant(oldMeta) != PipeBlock.getVariant(newMeta)) {
+            return true;
+        }
+        return !PipeBlock.hasDataTileEntity(newMeta);
     }
 
     @Override
     public void updateEntity() {
-        if (invalidateCountdown >= 0) {
-            invalidateCountdown--;
-            if (invalidateCountdown <= 0) {
-                invalidateConnectionCache();
-                extractingConnectionCache = null;
-            }
-        }
+        checkPostLoadInvalidation();
     }
 
     public boolean isExtracting(ForgeDirection side) {
@@ -359,7 +377,8 @@ public abstract class PipeTileEntity extends TileEntity {
         for (int i = 0; i < Math.min(discBytes.length, 6); i++) {
             disconnectedSides[i] = discBytes[i] != 0;
         }
-        invalidateCountdown = 10;
+        needsPostLoadInvalidate = true;
+        postLoadInvalidateTick = -1L;
     }
 
     @Override

@@ -54,7 +54,7 @@ public class CopyNbtRecipe implements IRecipe {
 
     private boolean allSameAsSource(MatchResult match) {
         for (ItemStack target : match.targets) {
-            if (target.getItem() != match.source.getItem()) {
+            if (target.getItem() != match.source.getItem() || target.getItemDamage() != match.source.getItemDamage()) {
                 return false;
             }
         }

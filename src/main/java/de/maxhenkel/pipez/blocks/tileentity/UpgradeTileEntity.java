@@ -191,11 +191,7 @@ public abstract class UpgradeTileEntity extends PipeTileEntity {
         if (direction == ForgeDirection.UNKNOWN) {
             return null;
         }
-        ItemStack stack = upgradeInventory[direction.ordinal()];
-        if (stack == null || !(stack.getItem() instanceof UpgradeItem)) {
-            return null;
-        }
-        return ((UpgradeItem) stack.getItem()).getTier();
+        return UpgradeItem.getTier(upgradeInventory[direction.ordinal()]);
     }
 
     public List<PipeTileEntity.Connection> getSortedConnections(ForgeDirection side, PipeType<?> pipeType) {
