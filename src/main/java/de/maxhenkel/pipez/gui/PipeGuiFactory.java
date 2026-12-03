@@ -3,6 +3,7 @@ package de.maxhenkel.pipez.gui;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -18,7 +19,6 @@ import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidStack;
 
 import com.cleanroommc.modularui.api.IPanelHandler;
-import com.cleanroommc.modularui.api.drawable.IDrawable;
 import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.api.widget.Interactable;
 import com.cleanroommc.modularui.drawable.DynamicDrawable;
@@ -29,6 +29,7 @@ import com.cleanroommc.modularui.factory.SidedPosGuiData;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.UISettings;
 import com.cleanroommc.modularui.screen.viewport.ModularGuiContext;
+import com.cleanroommc.modularui.theme.WidgetTheme;
 import com.cleanroommc.modularui.theme.WidgetThemeEntry;
 import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.utils.item.InvWrapper;
@@ -186,18 +187,9 @@ public final class PipeGuiFactory {
         }
 
         // Redstone mode cycle button
-        ButtonWidget<?> redstoneBtn = new ButtonWidget<>().pos(7, 7)
+        ButtonWidget<?> redstoneBtn = new StateButtonWidget(() -> Upgrade.canChangeRedstoneMode(pipe.getUpgrade(side)))
+            .pos(7, 7)
             .size(20, 20)
-            .background(
-                buttonBackground(
-                    () -> Upgrade.canChangeRedstoneMode(pipe.getUpgrade(side)),
-                    GuiTextures.MC_BUTTON,
-                    GuiTextures.MC_BUTTON_DISABLED))
-            .hoverBackground(
-                buttonBackground(
-                    () -> Upgrade.canChangeRedstoneMode(pipe.getUpgrade(side)),
-                    GuiTextures.MC_BUTTON_HOVERED,
-                    GuiTextures.MC_BUTTON_DISABLED))
             .overlay(
                 new DynamicDrawable(
                     () -> PipezGuiTextures.REDSTONE_ICONS[pipe.getRedstoneMode(side, pipeTypes[currentIndex[0]])
@@ -222,78 +214,61 @@ public final class PipeGuiFactory {
         panel.child(redstoneBtn);
 
         // Distribution mode cycle button
-        ButtonWidget<?> distributionBtn = new ButtonWidget<>().pos(7, 31)
-            .size(20, 20)
-            .background(
-                buttonBackground(
-                    () -> Upgrade.canChangeDistributionMode(pipe.getUpgrade(side)),
-                    GuiTextures.MC_BUTTON,
-                    GuiTextures.MC_BUTTON_DISABLED))
-            .hoverBackground(
-                buttonBackground(
-                    () -> Upgrade.canChangeDistributionMode(pipe.getUpgrade(side)),
-                    GuiTextures.MC_BUTTON_HOVERED,
-                    GuiTextures.MC_BUTTON_DISABLED))
-            .overlay(
-                new DynamicDrawable(
-                    () -> PipezGuiTextures.DISTRIBUTION_ICONS[pipe.getDistribution(side, pipeTypes[currentIndex[0]])
-                        .ordinal()]).asIcon()
-                            .size(16, 16))
-            .tooltipAutoUpdate(true)
-            .tooltipDynamic(tooltip -> {
-                if (Upgrade.canChangeDistributionMode(pipe.getUpgrade(side))) {
-                    String distName = StatCollector.translateToLocal(
-                        "tooltip.pipez.distribution." + pipe.getDistribution(side, pipeTypes[currentIndex[0]])
-                            .getName());
-                    tooltip.addLine(StatCollector.translateToLocalFormatted("tooltip.pipez.distribution", distName));
-                }
-            })
-            .onMousePressed(mouseButton -> {
-                if (mouseButton != 0 || !Upgrade.canChangeDistributionMode(pipe.getUpgrade(side))) {
-                    return false;
-                }
-                syncManager.callSyncedAction(ACTION_CYCLE_DISTRIBUTION, buf -> buf.writeByte(currentIndex[0]));
-                return true;
-            });
+        ButtonWidget<?> distributionBtn = new StateButtonWidget(
+            () -> Upgrade.canChangeDistributionMode(pipe.getUpgrade(side))).pos(7, 31)
+                .size(20, 20)
+                .overlay(
+                    new DynamicDrawable(
+                        () -> PipezGuiTextures.DISTRIBUTION_ICONS[pipe.getDistribution(side, pipeTypes[currentIndex[0]])
+                            .ordinal()]).asIcon()
+                                .size(16, 16))
+                .tooltipAutoUpdate(true)
+                .tooltipDynamic(tooltip -> {
+                    if (Upgrade.canChangeDistributionMode(pipe.getUpgrade(side))) {
+                        String distName = StatCollector.translateToLocal(
+                            "tooltip.pipez.distribution." + pipe.getDistribution(side, pipeTypes[currentIndex[0]])
+                                .getName());
+                        tooltip
+                            .addLine(StatCollector.translateToLocalFormatted("tooltip.pipez.distribution", distName));
+                    }
+                })
+                .onMousePressed(mouseButton -> {
+                    if (mouseButton != 0 || !Upgrade.canChangeDistributionMode(pipe.getUpgrade(side))) {
+                        return false;
+                    }
+                    syncManager.callSyncedAction(ACTION_CYCLE_DISTRIBUTION, buf -> buf.writeByte(currentIndex[0]));
+                    return true;
+                });
         panel.child(distributionBtn);
 
         // Filter mode (Whitelist / Blacklist) cycle button
-        ButtonWidget<?> filterModeBtn = new ButtonWidget<>().pos(7, 55)
-            .size(20, 20)
-            .background(
-                buttonBackground(
-                    () -> Upgrade.canChangeFilter(pipe.getUpgrade(side)) && pipeTypes[currentIndex[0]].hasFilter(),
-                    GuiTextures.MC_BUTTON,
-                    GuiTextures.MC_BUTTON_DISABLED))
-            .hoverBackground(
-                buttonBackground(
-                    () -> Upgrade.canChangeFilter(pipe.getUpgrade(side)) && pipeTypes[currentIndex[0]].hasFilter(),
-                    GuiTextures.MC_BUTTON_HOVERED,
-                    GuiTextures.MC_BUTTON_DISABLED))
-            .overlay(
-                new DynamicDrawable(
-                    () -> PipezGuiTextures.FILTER_MODE_ICONS[pipeTypes[currentIndex[0]].hasFilter()
-                        ? pipe.getFilterMode(side, pipeTypes[currentIndex[0]])
-                            .ordinal()
-                        : 0]).asIcon()
-                            .size(16, 16))
-            .tooltipAutoUpdate(true)
-            .tooltipDynamic(tooltip -> {
-                if (Upgrade.canChangeFilter(pipe.getUpgrade(side)) && pipeTypes[currentIndex[0]].hasFilter()) {
-                    String modeName = StatCollector.translateToLocal(
-                        "tooltip.pipez.filter_mode." + pipe.getFilterMode(side, pipeTypes[currentIndex[0]])
-                            .getName());
-                    tooltip.addLine(StatCollector.translateToLocalFormatted("tooltip.pipez.filter_mode", modeName));
-                }
-            })
-            .onMousePressed(mouseButton -> {
-                if (mouseButton != 0 || !Upgrade.canChangeFilter(pipe.getUpgrade(side))
-                    || !pipeTypes[currentIndex[0]].hasFilter()) {
-                    return false;
-                }
-                syncManager.callSyncedAction(ACTION_CYCLE_FILTER_MODE, buf -> buf.writeByte(currentIndex[0]));
-                return true;
-            });
+        ButtonWidget<?> filterModeBtn = new StateButtonWidget(
+            () -> Upgrade.canChangeFilter(pipe.getUpgrade(side)) && pipeTypes[currentIndex[0]].hasFilter()).pos(7, 55)
+                .size(20, 20)
+                .overlay(
+                    new DynamicDrawable(
+                        () -> PipezGuiTextures.FILTER_MODE_ICONS[pipeTypes[currentIndex[0]].hasFilter()
+                            ? pipe.getFilterMode(side, pipeTypes[currentIndex[0]])
+                                .ordinal()
+                            : 0]).asIcon()
+                                .size(16, 16))
+                .tooltipAutoUpdate(true)
+                .tooltipDynamic(tooltip -> {
+                    if (Upgrade.canChangeFilter(pipe.getUpgrade(side)) && pipeTypes[currentIndex[0]].hasFilter()) {
+                        String modeName = StatCollector.translateToLocal(
+                            "tooltip.pipez.filter_mode." + pipe.getFilterMode(side, pipeTypes[currentIndex[0]])
+                                .getName());
+                        tooltip.addLine(StatCollector.translateToLocalFormatted("tooltip.pipez.filter_mode", modeName));
+                    }
+                })
+                .onMousePressed(mouseButton -> {
+                    if (mouseButton != 0 || !Upgrade.canChangeFilter(pipe.getUpgrade(side))
+                        || !pipeTypes[currentIndex[0]].hasFilter()) {
+                        return false;
+                    }
+                    syncManager.callSyncedAction(ACTION_CYCLE_FILTER_MODE, buf -> buf.writeByte(currentIndex[0]));
+                    return true;
+                });
         panel.child(filterModeBtn);
 
         // Upgrade slot
@@ -449,43 +424,34 @@ public final class PipeGuiFactory {
         subPanel.child(destinationDisplay);
 
         // Exact NBT toggle button
-        ButtonWidget<?> exactNbtBtn = new ButtonWidget<>().pos(124, 80)
-            .size(20, 20)
-            .background(
-                buttonBackground(
-                    () -> state.filter != null && state.filter.getMetadata() != null,
-                    GuiTextures.MC_BUTTON,
-                    GuiTextures.MC_BUTTON_DISABLED))
-            .hoverBackground(
-                buttonBackground(
-                    () -> state.filter != null && state.filter.getMetadata() != null,
-                    GuiTextures.MC_BUTTON_HOVERED,
-                    GuiTextures.MC_BUTTON_DISABLED))
-            .overlay(
-                new DynamicDrawable(
-                    () -> PipezGuiTextures.EXACT_NBT_ICONS[state.filter != null && state.filter.isExactMetadata() ? 1
-                        : 0]).asIcon()
-                            .size(16, 16))
-            .tooltipAutoUpdate(true)
-            .tooltipDynamic(tooltip -> {
-                String key = state.filter != null && state.filter.isExactMetadata() ? "tooltip.pipez.filter.nbt.exact"
-                    : "tooltip.pipez.filter.nbt.not_exact";
-                tooltip.addLine(StatCollector.translateToLocal(key));
-            })
-            .onMousePressed(mouseButton -> {
-                if (mouseButton != 0 || state.filter == null || state.filter.getMetadata() == null) {
-                    return false;
-                }
-                state.filter.setExactMetadata(!state.filter.isExactMetadata());
-                return true;
-            });
+        ButtonWidget<?> exactNbtBtn = new StateButtonWidget(
+            () -> state.filter != null && state.filter.getMetadata() != null).pos(124, 80)
+                .size(20, 20)
+                .overlay(
+                    new DynamicDrawable(
+                        () -> PipezGuiTextures.EXACT_NBT_ICONS[state.filter != null && state.filter.isExactMetadata()
+                            ? 1
+                            : 0]).asIcon()
+                                .size(16, 16))
+                .tooltipAutoUpdate(true)
+                .tooltipDynamic(tooltip -> {
+                    String key = state.filter != null && state.filter.isExactMetadata()
+                        ? "tooltip.pipez.filter.nbt.exact"
+                        : "tooltip.pipez.filter.nbt.not_exact";
+                    tooltip.addLine(StatCollector.translateToLocal(key));
+                })
+                .onMousePressed(mouseButton -> {
+                    if (mouseButton != 0 || state.filter == null || state.filter.getMetadata() == null) {
+                        return false;
+                    }
+                    state.filter.setExactMetadata(!state.filter.isExactMetadata());
+                    return true;
+                });
         subPanel.child(exactNbtBtn);
 
         // Invert toggle button
         ButtonWidget<?> invertBtn = new ButtonWidget<>().pos(148, 80)
             .size(20, 20)
-            .background(GuiTextures.MC_BUTTON)
-            .hoverBackground(GuiTextures.MC_BUTTON_HOVERED)
             .overlay(
                 new DynamicDrawable(
                     () -> PipezGuiTextures.INVERT_ICONS[state.filter != null && state.filter.isInvert() ? 1 : 0])
@@ -743,20 +709,13 @@ public final class PipeGuiFactory {
         }
     }
 
-    private static IDrawable buttonBackground(java.util.function.BooleanSupplier enabled, IDrawable active,
-        IDrawable disabled) {
-        return new DynamicDrawable(() -> enabled.getAsBoolean() ? active : disabled);
-    }
-
     private static ButtonWidget<?> createActionButton(int x, int y, int w, int h, String langKey,
-        java.util.function.BooleanSupplier enabled, Runnable onClick) {
-        return new ButtonWidget<>().pos(x, y)
+        BooleanSupplier enabled, Runnable onClick) {
+        return new StateButtonWidget(enabled).pos(x, y)
             .size(w, h)
-            .background(buttonBackground(enabled, GuiTextures.MC_BUTTON, GuiTextures.MC_BUTTON_DISABLED))
-            .hoverBackground(buttonBackground(enabled, GuiTextures.MC_BUTTON_HOVERED, GuiTextures.MC_BUTTON_DISABLED))
             .overlay(
                 IKey.dynamic(
-                    () -> (enabled.getAsBoolean() ? EnumChatFormatting.WHITE : EnumChatFormatting.DARK_GRAY)
+                    () -> (enabled.getAsBoolean() ? "" : EnumChatFormatting.DARK_GRAY)
                         + StatCollector.translateToLocal(langKey))
                     .alignment(Alignment.Center))
             .onMousePressed(mouseButton -> {
@@ -766,6 +725,29 @@ public final class PipeGuiFactory {
                 onClick.run();
                 return true;
             });
+    }
+
+    private static final class StateButtonWidget extends ButtonWidget<StateButtonWidget> {
+
+        private final BooleanSupplier enabledSupplier;
+
+        private StateButtonWidget(BooleanSupplier enabledSupplier) {
+            this.enabledSupplier = enabledSupplier;
+        }
+
+        @Override
+        protected WidgetTheme getActiveWidgetTheme(WidgetThemeEntry<?> widgetTheme, boolean hover) {
+            if (enabledSupplier.getAsBoolean()) {
+                return widgetTheme.getTheme(hover);
+            }
+            if (isValid()) {
+                return getPanel().getTheme()
+                    .getToggleButtonTheme()
+                    .getTheme(false)
+                    .getSelected();
+            }
+            return widgetTheme.getTheme(false);
+        }
     }
 
     private static final class FilterEditorState {
