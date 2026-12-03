@@ -1,5 +1,6 @@
 dependencies {
     implementation(variantOf(gtnh.GTNHLib) { classifier("dev") })
+    implementation(variantOf(gtnh.modularUI2) { classifier("dev") })
     implementation(variantOf(gtnh.waila) { classifier("dev") })
     implementation(variantOf(gtnh.notEnoughItems) { classifier("dev") })
     implementation(variantOf(gtnh.buildCraft) { classifier("dev") })

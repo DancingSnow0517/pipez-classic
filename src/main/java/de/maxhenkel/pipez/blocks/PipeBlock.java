@@ -24,6 +24,8 @@ import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.fluids.IFluidHandler;
 
+import com.cleanroommc.modularui.factory.GuiFactories;
+
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import de.maxhenkel.pipez.CommonProxy;
@@ -38,7 +40,6 @@ import de.maxhenkel.pipez.blocks.tileentity.PipeLogicTileEntity;
 import de.maxhenkel.pipez.blocks.tileentity.PipeTileEntity;
 import de.maxhenkel.pipez.blocks.tileentity.UniversalPipeTileEntity;
 import de.maxhenkel.pipez.blocks.tileentity.UpgradeTileEntity;
-import de.maxhenkel.pipez.gui.PipezGuiHandler;
 import de.maxhenkel.pipez.items.UpgradeItem;
 import de.maxhenkel.pipez.items.WrenchItem;
 import de.maxhenkel.pipez.utils.EuUtils;
@@ -539,7 +540,8 @@ public class PipeBlock extends Block {
             TileEntity te = world.getTileEntity(x, y, z);
             if (te instanceof PipeLogicTileEntity) {
                 if (!world.isRemote) {
-                    PipezGuiHandler.openExtractGui(player, (PipeLogicTileEntity) te, side, -1);
+                    GuiFactories.sidedTileEntity()
+                        .open(player, (PipeLogicTileEntity) te, side);
                 }
                 return true;
             }

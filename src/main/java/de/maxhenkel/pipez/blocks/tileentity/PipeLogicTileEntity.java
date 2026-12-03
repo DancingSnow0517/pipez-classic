@@ -3,16 +3,24 @@ package de.maxhenkel.pipez.blocks.tileentity;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 
+import com.cleanroommc.modularui.api.IGuiHolder;
+import com.cleanroommc.modularui.factory.SidedPosGuiData;
+import com.cleanroommc.modularui.screen.ModularPanel;
+import com.cleanroommc.modularui.screen.UISettings;
+import com.cleanroommc.modularui.value.sync.PanelSyncManager;
+
 import cofh.api.energy.IEnergyReceiver;
 import cpw.mods.fml.common.Optional;
 import de.maxhenkel.pipez.blocks.tileentity.types.EnergyPipeType;
 import de.maxhenkel.pipez.blocks.tileentity.types.EuPipeType;
 import de.maxhenkel.pipez.blocks.tileentity.types.PipeType;
+import de.maxhenkel.pipez.gui.PipeGuiFactory;
 import gregtech.api.interfaces.tileentity.IEnergyConnected;
 
 @Optional.InterfaceList({ @Optional.Interface(iface = "cofh.api.energy.IEnergyReceiver", modid = "CoFHAPI|energy"),
     @Optional.Interface(iface = "gregtech.api.interfaces.tileentity.IEnergyConnected", modid = "gregtech") })
-public abstract class PipeLogicTileEntity extends UpgradeTileEntity implements IEnergyReceiver, IEnergyConnected {
+public abstract class PipeLogicTileEntity extends UpgradeTileEntity
+    implements IEnergyReceiver, IEnergyConnected, IGuiHolder<SidedPosGuiData> {
 
     protected final PipeType<?>[] types;
     protected final int[][] rrIndex;
@@ -240,5 +248,10 @@ public abstract class PipeLogicTileEntity extends UpgradeTileEntity implements I
             return 0L;
         }
         return EuPipeType.INSTANCE.inject(this, side, aVoltage, aAmperage);
+    }
+
+    @Override
+    public ModularPanel buildUI(SidedPosGuiData data, PanelSyncManager syncManager, UISettings settings) {
+        return PipeGuiFactory.buildUI(this, data, syncManager, settings);
     }
 }

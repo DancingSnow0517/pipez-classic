@@ -18,7 +18,7 @@
 
 ## 核心特性
 
-- **低开销设计**：普通路径管道 `metadata == 0` 无 `TileEntity`、零刻更新开销（仅在抽取、手动断开或 EU 管道紧邻 GT 线缆需要暴露 `IEnergyConnected` 时保留 TE）；采用 `ISimpleBlockRenderingHandler` 静态区块网格渲染，无 TESR 性能损耗。
+- **低开销设计**：全部 18 种管道共用单个方块 ID（`pipez:pipe`，依托 GTNH `EndlessIDs` 16 位 metadata 区分），普通路径管道无 `TileEntity`、零刻更新开销，EU 管道采用不参与世界 tick 的 `EuPipeTileEntity`（`canUpdate() == false`）；5 档升级共用单个物品 ID（`pipez:upgrade`），保障 NEI 有序展示；采用 `ISimpleBlockRenderingHandler` 静态区块网格渲染，无 TESR 性能损耗。
 - **灵活的管道操作**：
   - 使用 **管道扳手**（或 GregTech / BuildCraft / CoFH 等兼容扳手）**Shift + 右键** 连接臂可切换抽取状态或断开连接；对管道核心面 Shift + 右键可重新连接。
   - 直接右键抽取端口打开配置界面；手持升级芯片 **Shift + 右键** 抽取端口可快速安装或替换升级。
@@ -37,16 +37,17 @@
   - 支持物品 ID 与 **元数据匹配**（`modid:item@meta`，自动适配 GregTech 多元数据物品，如 `gregtech:gt.metaitem.01@11035`）。
   - 支持 **矿物词典过滤**（以 `#` 开头，例如 `#ingotIron`、`#logWood`）。
   - 支持 **NBT 匹配**（精确匹配 / 模糊包含匹配）、单条过滤反选，以及使用 **过滤器目标工具** 绑定指定目标坐标与朝向。
-  - 在配置或过滤界面中支持 Shift + 点击快捷添加物品或流体容器过滤。
+  - 基于 **ModularUI 2** 构建界面：支持直接从 **NEI 拖拽物品或流体**（兼容 GT 流体展示物品、AE2 流体滴及各类流体容器）到过滤槽位或过滤列表快速添加，也支持在主界面与编辑子面板中 **Shift + 左键** 背包物品快速添加/填入。
 
 ---
 
 ## GTNH 生态集成
 
+- **ModularUI 2 & EndlessIDs**：界面完全基于 ModularUI 2 构建（含可拖动过滤编辑子面板与原生滚动列表）；单方块 ID 的多变体元数据依托 GTNH 内置的 EndlessIDs 16 位 metadata。
 - **GregTech 5 Unofficial**：提供 LV – MAX 共 14 级 EU 管道与组装机配方，实现 `IEnergyConnected` 与线缆网络更新联动；基础升级接入 GTNH 铁粒矿典（`OrePrefixes.nugget.get(Materials.Iron)`），兼容 GT 扳手（`craftingToolWrench`）。
 - **Et-Futurum-Requiem**：终极管道升级接入下界合金锭（`ingotNetherite`）。
 - **Waila**：准星指向管道抽取端口时显示当前升级名称与各类型传输速率（EU 管道显示当前每刻最大电流）。
-- **NEI**：自动避让通用管道界面左侧标签页区域，防止物品栏遮挡，并可直接查阅组装机中的 EU 管道配方。
+- **NEI**：支持在过滤界面与过滤列表中直接拖拽 NEI 物品/流体设置过滤，自动避让通用管道界面左侧标签页区域，并可直接查阅组装机中的 EU 管道配方。
 - **BuildCraft / CoFH**：支持 CoFH RF 能量传输，管道扳手双向实现 `IToolWrench` 与 `IToolHammer`。
 
 ---
