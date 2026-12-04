@@ -103,12 +103,12 @@ public final class FilterDisplayHelper {
         if (filter == null || filter.getTag() == null) {
             return null;
         }
-        if (filter instanceof ItemFilter) {
-            ItemStack stack = getDisplayItemStack((ItemFilter) filter, worldTime);
+        if (filter instanceof ItemFilter itemFilter) {
+            ItemStack stack = getDisplayItemStack(itemFilter, worldTime);
             return stack != null ? stack.getDisplayName() : null;
         }
-        if (filter instanceof FluidFilter) {
-            FluidStack fs = getDisplayFluidStack((FluidFilter) filter, worldTime);
+        if (filter instanceof FluidFilter fluidFilter) {
+            FluidStack fs = getDisplayFluidStack(fluidFilter, worldTime);
             return fs != null ? fs.getLocalizedName() : null;
         }
         return null;
@@ -120,13 +120,13 @@ public final class FilterDisplayHelper {
         if (filter == null || filter.getTag() == null) {
             return tooltip;
         }
-        if (filter instanceof ItemFilter) {
-            ItemStack stack = getDisplayItemStack((ItemFilter) filter, worldTime);
+        if (filter instanceof ItemFilter itemFilter) {
+            ItemStack stack = getDisplayItemStack(itemFilter, worldTime);
             if (stack != null) {
                 tooltip.addAll(MCHelper.getItemToolTip(stack));
             }
-        } else if (filter instanceof FluidFilter) {
-            FluidStack fs = getDisplayFluidStack((FluidFilter) filter, worldTime);
+        } else if (filter instanceof FluidFilter fluidFilter) {
+            FluidStack fs = getDisplayFluidStack(fluidFilter, worldTime);
             if (fs != null) {
                 tooltip.add(fs.getLocalizedName());
             }

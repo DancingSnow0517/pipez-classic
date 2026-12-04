@@ -88,11 +88,9 @@ public class WailaPipezProvider implements IWailaDataProvider {
     public NBTTagCompound getNBTData(EntityPlayerMP player, TileEntity te, NBTTagCompound tag, World world, int x,
         int y, int z) {
         Block block = world.getBlock(x, y, z);
-        if (!(block instanceof PipeBlock) || !(te instanceof PipeLogicTileEntity)) {
+        if (!(block instanceof PipeBlock pipe) || !(te instanceof PipeLogicTileEntity pipeTe)) {
             return tag;
         }
-        PipeBlock pipe = (PipeBlock) block;
-        PipeLogicTileEntity pipeTe = (PipeLogicTileEntity) te;
         MovingObjectPosition hit = BlockEvents.rayTracePlayer(world, player, pipe, x, y, z);
         ForgeDirection selectedSide = pipe.getSelectionSideFromHit(world, x, y, z, hit);
         if (selectedSide == null || selectedSide == ForgeDirection.UNKNOWN || !pipeTe.isExtracting(selectedSide)) {

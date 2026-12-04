@@ -29,18 +29,19 @@ public final class InventoryUtils {
 
     @Nullable
     public static IInventory getInventory(IBlockAccess world, int x, int y, int z) {
-        return fromTileEntity(world.getTileEntity(x, y, z));
+        TileEntity te = world.getTileEntity(x, y, z);
+        return te != null ? fromTileEntity(te) : null;
     }
 
     @Nullable
-    public static IInventory fromTileEntity(@Nullable TileEntity te) {
-        if (!(te instanceof IInventory) || te instanceof PipeTileEntity) {
+    public static IInventory fromTileEntity(TileEntity te) {
+        if (!(te instanceof IInventory inv) || te instanceof PipeTileEntity) {
             return null;
         }
-        if (te instanceof TileEntityChest) {
-            return getChestInventory((TileEntityChest) te);
+        if (te instanceof TileEntityChest chest) {
+            return getChestInventory(chest);
         }
-        return (IInventory) te;
+        return inv;
     }
 
     private static IInventory getChestInventory(TileEntityChest chest) {
@@ -63,8 +64,8 @@ public final class InventoryUtils {
     }
 
     public static int[] getAccessibleSlots(IInventory inv, ForgeDirection side) {
-        if (inv instanceof ISidedInventory) {
-            int[] slots = ((ISidedInventory) inv).getAccessibleSlotsFromSide(side.ordinal());
+        if (inv instanceof ISidedInventory sided) {
+            int[] slots = sided.getAccessibleSlotsFromSide(side.ordinal());
             return slots != null ? slots : EMPTY_SLOTS;
         }
         int size = inv.getSizeInventory();
@@ -90,8 +91,8 @@ public final class InventoryUtils {
     }
 
     public static boolean canExtract(IInventory inv, int slot, ItemStack stack, ForgeDirection side) {
-        if (inv instanceof ISidedInventory) {
-            return ((ISidedInventory) inv).canExtractItem(slot, stack, side.ordinal());
+        if (inv instanceof ISidedInventory sided) {
+            return sided.canExtractItem(slot, stack, side.ordinal());
         }
         return true;
     }
@@ -100,8 +101,8 @@ public final class InventoryUtils {
         if (!inv.isItemValidForSlot(slot, stack)) {
             return false;
         }
-        if (inv instanceof ISidedInventory) {
-            return ((ISidedInventory) inv).canInsertItem(slot, stack, side.ordinal());
+        if (inv instanceof ISidedInventory sided) {
+            return sided.canInsertItem(slot, stack, side.ordinal());
         }
         return true;
     }
@@ -147,9 +148,6 @@ public final class InventoryUtils {
     }
 
     public static boolean areStacksStackable(ItemStack a, ItemStack b) {
-        if (a == null || b == null) {
-            return false;
-        }
         if (a.getItem() != b.getItem()) {
             return false;
         }

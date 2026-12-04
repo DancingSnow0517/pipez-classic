@@ -126,10 +126,9 @@ public class CopyNbtRecipe implements IRecipe {
         if (event.crafting == null || !(event.crafting.getItem() instanceof UpgradeItem)) {
             return;
         }
-        if (!(event.craftMatrix instanceof InventoryCrafting)) {
+        if (!(event.craftMatrix instanceof InventoryCrafting inv)) {
             return;
         }
-        InventoryCrafting inv = (InventoryCrafting) event.craftMatrix;
         MatchResult match = analyze(inv);
         if (match != null && !allSameAsSource(match) && match.targets.size() == 1) {
             // Preserve the configured source upgrade when copying to a different tier

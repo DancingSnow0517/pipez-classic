@@ -26,7 +26,7 @@ import net.minecraftforge.fluids.IFluidHandler;
 import de.maxhenkel.pipez.BlockPos;
 import de.maxhenkel.pipez.DirectionalPosition;
 import de.maxhenkel.pipez.blocks.PipeBlock;
-import de.maxhenkel.pipez.utils.EuUtils;
+import de.maxhenkel.pipez.utils.GregTechUtils;
 import de.maxhenkel.pipez.utils.InventoryUtils;
 import de.maxhenkel.pipez.utils.RfUtils;
 
@@ -120,11 +120,10 @@ public abstract class PipeTileEntity extends TileEntity {
             return;
         }
         Block block = world.getBlock(x, y, z);
-        if (!(block instanceof PipeBlock)) {
+        if (!(block instanceof PipeBlock pipeBlock)) {
             markPipesDirtyAround(world, x, y, z);
             return;
         }
-        PipeBlock pipeBlock = (PipeBlock) block;
         PipeTileEntity pipeTe = pipeBlock.getTileEntity(world, x, y, z);
         if (pipeTe != null) {
             for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
@@ -150,15 +149,14 @@ public abstract class PipeTileEntity extends TileEntity {
         while (!queue.isEmpty()) {
             BlockPos current = queue.removeFirst();
             Block curBlock = world.getBlock(current.getX(), current.getY(), current.getZ());
-            if (curBlock instanceof PipeBlock) {
-                addToDirtyList(world, current, (PipeBlock) curBlock, visited, queue);
+            if (curBlock instanceof PipeBlock curPipeBlock) {
+                addToDirtyList(world, current, curPipeBlock, visited, queue);
             }
         }
 
         for (BlockPos p : visited) {
             TileEntity te = world.getTileEntity(p.getX(), p.getY(), p.getZ());
-            if (te instanceof PipeTileEntity) {
-                PipeTileEntity pipe = (PipeTileEntity) te;
+            if (te instanceof PipeTileEntity pipe) {
                 pipe.invalidateConnectionCache();
                 pipe.extractingConnectionCache = null;
             }
@@ -255,10 +253,9 @@ public abstract class PipeTileEntity extends TileEntity {
         Map<BlockPos, Integer> distances, Set<BlockPos> visited, Map<DirectionalPosition, Connection> insertPositions,
         int distance) {
         Block block = world.getBlock(position.getX(), position.getY(), position.getZ());
-        if (!(block instanceof PipeBlock)) {
+        if (!(block instanceof PipeBlock pipeBlock)) {
             return;
         }
-        PipeBlock pipeBlock = (PipeBlock) block;
         for (ForgeDirection direction : ForgeDirection.VALID_DIRECTIONS) {
             if (!pipeBlock.isConnected(world, position.getX(), position.getY(), position.getZ(), direction)) {
                 continue;
@@ -282,8 +279,8 @@ public abstract class PipeTileEntity extends TileEntity {
 
     private boolean isExtracting(World world, BlockPos pos, ForgeDirection direction) {
         TileEntity te = world.getTileEntity(pos.getX(), pos.getY(), pos.getZ());
-        if (te instanceof PipeTileEntity) {
-            return ((PipeTileEntity) te).isExtracting(direction);
+        if (te instanceof PipeTileEntity pipeTe) {
+            return pipeTe.isExtracting(direction);
         }
         return false;
     }
@@ -454,13 +451,17 @@ public abstract class PipeTileEntity extends TileEntity {
 
         @Nullable
         public IInventory getItemInventory() {
-            return InventoryUtils.fromTileEntity(getTileEntity());
+            TileEntity te = getTileEntity();
+            if (te == null || !PipeBlock.canConnectItem(te, direction)) {
+                return null;
+            }
+            return InventoryUtils.fromTileEntity(te);
         }
 
         @Nullable
         public IFluidHandler getFluidHandler() {
             TileEntity te = getTileEntity();
-            if (te instanceof IFluidHandler && !(te instanceof PipeTileEntity)) {
+            if (te != null && PipeBlock.canConnectFluid(te, direction)) {
                 return (IFluidHandler) te;
             }
             return null;
@@ -479,7 +480,7 @@ public abstract class PipeTileEntity extends TileEntity {
             if (te == null || te instanceof PipeTileEntity) {
                 return false;
             }
-            return EuUtils.isEuReceiver(te, direction);
+            return GregTechUtils.isEuReceiver(te, direction);
         }
 
         @Override

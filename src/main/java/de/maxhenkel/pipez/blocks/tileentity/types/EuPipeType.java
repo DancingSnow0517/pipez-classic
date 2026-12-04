@@ -22,7 +22,7 @@ import de.maxhenkel.pipez.blocks.tileentity.EuPipeTileEntity;
 import de.maxhenkel.pipez.blocks.tileentity.PipeLogicTileEntity;
 import de.maxhenkel.pipez.blocks.tileentity.PipeTileEntity;
 import de.maxhenkel.pipez.blocks.tileentity.UpgradeTileEntity;
-import de.maxhenkel.pipez.utils.EuUtils;
+import de.maxhenkel.pipez.utils.GregTechUtils;
 
 public class EuPipeType extends PipeType<Void> {
 
@@ -92,7 +92,7 @@ public class EuPipeType extends PipeType<Void> {
     }
 
     public long inject(PipeLogicTileEntity tileEntity, ForgeDirection side, long voltage, long amperage) {
-        if (!EuUtils.isGregTechLoaded() || !(tileEntity instanceof EuPipeTileEntity)) {
+        if (!GregTechUtils.isGregTechLoaded() || !(tileEntity instanceof EuPipeTileEntity euPipe)) {
             return 0L;
         }
         if (side == ForgeDirection.UNKNOWN || voltage <= 0L || amperage <= 0L) {
@@ -102,7 +102,7 @@ public class EuPipeType extends PipeType<Void> {
             return 0L;
         }
 
-        EuTier tier = ((EuPipeTileEntity) tileEntity).getTier();
+        EuTier tier = euPipe.getTier();
 
         long maxAmps = getRate(tileEntity, side);
         long remainingBudget = tileEntity.getRemainingEuAmpsThisTick(side, maxAmps);
@@ -156,7 +156,7 @@ public class EuPipeType extends PipeType<Void> {
             PipeTileEntity.Connection conn = connections.get(index);
             TileEntity destTe = conn.getTileEntity();
             if (destTe != null && !(destTe instanceof PipeTileEntity)
-                && EuUtils.canAcceptEuThisTick(destTe, conn.getDirection())) {
+                && GregTechUtils.canAcceptEuThisTick(destTe, conn.getDirection())) {
                 destinations.add(conn);
                 destIndices.add(index);
             }
@@ -184,7 +184,7 @@ public class EuPipeType extends PipeType<Void> {
                     continue;
                 }
                 long share = Math.min(Math.max(ampsLeft / remainingDests, 1L), ampsLeft);
-                long accepted = EuUtils.injectEu(destTe, conn.getDirection(), voltage, share);
+                long accepted = GregTechUtils.injectEu(destTe, conn.getDirection(), voltage, share);
                 if (accepted > 0L) {
                     ampsLeft -= accepted;
                     totalUsed += accepted;
@@ -216,7 +216,7 @@ public class EuPipeType extends PipeType<Void> {
             if (destTe == null || destTe instanceof PipeTileEntity) {
                 continue;
             }
-            long accepted = EuUtils.injectEu(destTe, conn.getDirection(), voltage, ampsLeft);
+            long accepted = GregTechUtils.injectEu(destTe, conn.getDirection(), voltage, ampsLeft);
             if (accepted > 0L) {
                 ampsLeft -= accepted;
                 totalUsed += accepted;
@@ -229,7 +229,7 @@ public class EuPipeType extends PipeType<Void> {
         for (PipeTileEntity.Connection conn : connections) {
             TileEntity destTe = conn.getTileEntity();
             if (destTe != null && !(destTe instanceof PipeTileEntity)
-                && EuUtils.canAcceptEuThisTick(destTe, conn.getDirection())) {
+                && GregTechUtils.canAcceptEuThisTick(destTe, conn.getDirection())) {
                 return true;
             }
         }

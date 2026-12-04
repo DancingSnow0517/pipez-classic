@@ -597,8 +597,7 @@ public final class PipeGuiFactory {
             return false;
         }
         filter.setExactMetadata(true);
-        if (filter instanceof ItemFilter) {
-            ItemFilter itemFilter = (ItemFilter) filter;
+        if (filter instanceof ItemFilter itemFilter) {
             ITag<ItemStack> tag = TagUtils.fromItemStack(stack);
             if (tag == null) {
                 return false;
@@ -607,12 +606,11 @@ public final class PipeGuiFactory {
             itemFilter.setMetadata(
                 stack.getTagCompound() != null ? (NBTTagCompound) stack.getTagCompound()
                     .copy() : null);
-        } else if (filter instanceof FluidFilter) {
+        } else if (filter instanceof FluidFilter fluidFilter) {
             FluidStack fluid = FilterDisplayHelper.extractFluid(stack);
             if (fluid == null || fluid.getFluid() == null) {
                 return false;
             }
-            FluidFilter fluidFilter = (FluidFilter) filter;
             fluidFilter.setTag(
                 new SingleFluidTag(
                     fluid.getFluid()
@@ -650,13 +648,13 @@ public final class PipeGuiFactory {
             itemField.setTextColor(COLOR_TEXT_WHITE);
             return;
         }
-        if (state.filter instanceof ItemFilter) {
+        if (state.filter instanceof ItemFilter itemFilter) {
             ITag<ItemStack> tag = TagUtils.parseItem(state.itemText, true);
-            ((ItemFilter) state.filter).setTag(tag);
+            itemFilter.setTag(tag);
             itemField.setTextColor(tag == null ? COLOR_TEXT_ERROR : COLOR_TEXT_WHITE);
-        } else if (state.filter instanceof FluidFilter) {
+        } else if (state.filter instanceof FluidFilter fluidFilter) {
             ITag<Fluid> tag = TagUtils.parseFluid(state.itemText, true);
-            ((FluidFilter) state.filter).setTag(tag);
+            fluidFilter.setTag(tag);
             itemField.setTextColor(tag == null ? COLOR_TEXT_ERROR : COLOR_TEXT_WHITE);
         }
     }
@@ -675,8 +673,8 @@ public final class PipeGuiFactory {
         }
         try {
             NBTBase parsed = JsonToNBT.func_150315_a(state.nbtText);
-            if (parsed instanceof NBTTagCompound) {
-                state.filter.setMetadata((NBTTagCompound) parsed);
+            if (parsed instanceof NBTTagCompound compound) {
+                state.filter.setMetadata(compound);
                 nbtField.setTextColor(COLOR_TEXT_WHITE);
             } else {
                 state.filter.setMetadata(null);

@@ -37,10 +37,9 @@ public class PipeHighlightHandler {
         int z = event.target.blockZ;
 
         Block block = world.getBlock(x, y, z);
-        if (!(block instanceof PipeBlock)) {
+        if (!(block instanceof PipeBlock pipe)) {
             return;
         }
-        PipeBlock pipe = (PipeBlock) block;
         ForgeDirection selected = pipe.getSelectionSideFromHit(world, x, y, z, event.target);
 
         List<AxisAlignedBB> boxesToDraw = new ArrayList<>();

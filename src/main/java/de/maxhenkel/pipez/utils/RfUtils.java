@@ -22,63 +22,63 @@ public final class RfUtils {
     }
 
     public static boolean canConnectEnergy(TileEntity te, ForgeDirection from) {
-        return isRfApiAvailable() && te != null && RfBridge.canConnectEnergy(te, from);
+        return isRfApiAvailable() && RfBridge.canConnectEnergy(te, from);
     }
 
     public static boolean isEnergyReceiver(TileEntity te, ForgeDirection from) {
-        return isRfApiAvailable() && te != null && RfBridge.isEnergyReceiver(te, from);
+        return isRfApiAvailable() && RfBridge.isEnergyReceiver(te, from);
     }
 
     public static boolean isEnergyProvider(TileEntity te, ForgeDirection from) {
-        return isRfApiAvailable() && te != null && RfBridge.isEnergyProvider(te, from);
+        return isRfApiAvailable() && RfBridge.isEnergyProvider(te, from);
     }
 
     public static int receiveEnergy(TileEntity te, ForgeDirection from, int maxReceive, boolean simulate) {
-        return isRfApiAvailable() && te != null ? RfBridge.receiveEnergy(te, from, maxReceive, simulate) : 0;
+        return isRfApiAvailable() ? RfBridge.receiveEnergy(te, from, maxReceive, simulate) : 0;
     }
 
     public static int extractEnergy(TileEntity te, ForgeDirection from, int maxExtract, boolean simulate) {
-        return isRfApiAvailable() && te != null ? RfBridge.extractEnergy(te, from, maxExtract, simulate) : 0;
+        return isRfApiAvailable() ? RfBridge.extractEnergy(te, from, maxExtract, simulate) : 0;
     }
 
     public static int getEnergyStored(TileEntity te, ForgeDirection from) {
-        return isRfApiAvailable() && te != null ? RfBridge.getEnergyStored(te, from) : 0;
+        return isRfApiAvailable() ? RfBridge.getEnergyStored(te, from) : 0;
     }
 
     private static final class RfBridge {
 
         static boolean canConnectEnergy(TileEntity te, ForgeDirection from) {
-            return te instanceof IEnergyConnection && ((IEnergyConnection) te).canConnectEnergy(from);
+            return te instanceof IEnergyConnection conn && conn.canConnectEnergy(from);
         }
 
         static boolean isEnergyReceiver(TileEntity te, ForgeDirection from) {
-            return te instanceof IEnergyReceiver && ((IEnergyReceiver) te).canConnectEnergy(from);
+            return te instanceof IEnergyReceiver receiver && receiver.canConnectEnergy(from);
         }
 
         static boolean isEnergyProvider(TileEntity te, ForgeDirection from) {
-            return te instanceof IEnergyProvider && ((IEnergyProvider) te).canConnectEnergy(from);
+            return te instanceof IEnergyProvider provider && provider.canConnectEnergy(from);
         }
 
         static int receiveEnergy(TileEntity te, ForgeDirection from, int maxReceive, boolean simulate) {
-            if (te instanceof IEnergyReceiver) {
-                return ((IEnergyReceiver) te).receiveEnergy(from, maxReceive, simulate);
+            if (te instanceof IEnergyReceiver receiver) {
+                return receiver.receiveEnergy(from, maxReceive, simulate);
             }
             return 0;
         }
 
         static int extractEnergy(TileEntity te, ForgeDirection from, int maxExtract, boolean simulate) {
-            if (te instanceof IEnergyProvider) {
-                return ((IEnergyProvider) te).extractEnergy(from, maxExtract, simulate);
+            if (te instanceof IEnergyProvider provider) {
+                return provider.extractEnergy(from, maxExtract, simulate);
             }
             return 0;
         }
 
         static int getEnergyStored(TileEntity te, ForgeDirection from) {
-            if (te instanceof IEnergyProvider) {
-                return ((IEnergyProvider) te).getEnergyStored(from);
+            if (te instanceof IEnergyProvider provider) {
+                return provider.getEnergyStored(from);
             }
-            if (te instanceof IEnergyReceiver) {
-                return ((IEnergyReceiver) te).getEnergyStored(from);
+            if (te instanceof IEnergyReceiver receiver) {
+                return receiver.getEnergyStored(from);
             }
             return 0;
         }

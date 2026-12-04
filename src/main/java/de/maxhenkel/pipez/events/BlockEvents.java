@@ -76,7 +76,7 @@ public class BlockEvents {
         }
         World world = event.world;
         Block block = world.getBlock(event.x, event.y, event.z);
-        if (!(block instanceof PipeBlock)) {
+        if (!(block instanceof PipeBlock pipe)) {
             return;
         }
         // Items with doesSneakBypassUse (Pipez Wrench & Upgrades) reach PipeBlock.onBlockActivated directly with exact
@@ -85,7 +85,6 @@ public class BlockEvents {
             .doesSneakBypassUse(world, event.x, event.y, event.z, player)) {
             return;
         }
-        PipeBlock pipe = (PipeBlock) block;
         MovingObjectPosition hit = rayTracePlayer(world, player, pipe, event.x, event.y, event.z);
         ForgeDirection selectedSide = pipe.getSelectionSideFromHit(world, event.x, event.y, event.z, hit);
         if (pipe.onPipeSideForceActivated(world, event.x, event.y, event.z, player, event.face, selectedSide)) {
@@ -98,8 +97,8 @@ public class BlockEvents {
     public static MovingObjectPosition rayTracePlayer(World world, EntityPlayer player, PipeBlock pipe, int x, int y,
         int z) {
         double reach = 5.0D;
-        if (player instanceof EntityPlayerMP) {
-            reach = ((EntityPlayerMP) player).theItemInWorldManager.getBlockReachDistance();
+        if (player instanceof EntityPlayerMP mp) {
+            reach = mp.theItemInWorldManager.getBlockReachDistance();
         }
         double eyeY = player.posY + (world.isRemote ? player.getEyeHeight() - player.getDefaultEyeHeight()
             : player.getEyeHeight() - (player.isSneaking() ? 0.08D : 0.0D));

@@ -64,10 +64,9 @@ public final class BlockPos {
         if (this == o) {
             return true;
         }
-        if (!(o instanceof BlockPos)) {
+        if (!(o instanceof BlockPos other)) {
             return false;
         }
-        BlockPos other = (BlockPos) o;
         return x == other.x && y == other.y && z == other.z;
     }
 

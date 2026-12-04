@@ -11,7 +11,6 @@ public final class NbtCompareUtils {
 
     private NbtCompareUtils() {}
 
-    @SuppressWarnings("unchecked")
     public static boolean deepExactCompare(NBTBase meta, NBTBase item) {
         if (meta instanceof NBTTagCompound) {
             if (!(item instanceof NBTTagCompound)) {
@@ -24,7 +23,9 @@ public final class NbtCompareUtils {
             allKeys.addAll(i.func_150296_c());
             for (String key : allKeys) {
                 if (c.hasKey(key) && i.hasKey(key)) {
-                    if (!deepExactCompare(c.getTag(key), i.getTag(key))) {
+                    NBTBase cTag = c.getTag(key);
+                    NBTBase iTag = i.getTag(key);
+                    if (cTag == null || iTag == null || !deepExactCompare(cTag, iTag)) {
                         return false;
                     }
                 } else {
@@ -55,11 +56,10 @@ public final class NbtCompareUtils {
             }
             return true;
         } else {
-            return meta != null && meta.equals(item);
+            return meta.equals(item);
         }
     }
 
-    @SuppressWarnings("unchecked")
     public static boolean deepFuzzyCompare(NBTBase meta, NBTBase item) {
         if (meta instanceof NBTTagCompound) {
             if (!(item instanceof NBTTagCompound)) {
@@ -100,7 +100,7 @@ public final class NbtCompareUtils {
             }
             return true;
         } else {
-            return meta != null && meta.equals(item);
+            return meta.equals(item);
         }
     }
 

@@ -59,13 +59,13 @@ public class FilterGhostSlotWidget extends Widget<FilterGhostSlotWidget>
         Filter<?, ?> filter = filterSupplier.get();
         if (filter != null && filter.getTag() != null) {
             long worldTime = player != null && player.worldObj != null ? player.worldObj.getTotalWorldTime() : 0L;
-            if (filter instanceof ItemFilter) {
-                ItemStack stack = FilterDisplayHelper.getDisplayItemStack((ItemFilter) filter, worldTime);
+            if (filter instanceof ItemFilter itemFilter) {
+                ItemStack stack = FilterDisplayHelper.getDisplayItemStack(itemFilter, worldTime);
                 if (stack != null) {
                     GuiDraw.drawItem(stack, 1, 1, 16, 16, context.getCurrentDrawingZ());
                 }
-            } else if (filter instanceof FluidFilter) {
-                FluidStack fs = FilterDisplayHelper.getDisplayFluidStack((FluidFilter) filter, worldTime);
+            } else if (filter instanceof FluidFilter fluidFilter) {
+                FluidStack fs = FilterDisplayHelper.getDisplayFluidStack(fluidFilter, worldTime);
                 if (fs != null) {
                     GuiDraw.drawFluidTexture(fs, 1, 1, 16, 16, context.getCurrentDrawingZ());
                 }

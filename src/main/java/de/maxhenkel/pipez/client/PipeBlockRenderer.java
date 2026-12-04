@@ -52,10 +52,9 @@ public class PipeBlockRenderer implements ISimpleBlockRenderingHandler {
     @Override
     public boolean renderWorldBlock(IBlockAccess world, int x, int y, int z, Block block, int modelId,
         RenderBlocks renderer) {
-        if (!(block instanceof PipeBlock)) {
+        if (!(block instanceof PipeBlock pipeBlock)) {
             return false;
         }
-        PipeBlock pipeBlock = (PipeBlock) block;
         IIcon icon = renderer.hasOverrideBlockTexture() ? renderer.overrideBlockTexture
             : block.getIcon(0, world.getBlockMetadata(x, y, z));
         if (icon == null) {

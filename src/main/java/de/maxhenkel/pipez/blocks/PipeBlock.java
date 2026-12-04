@@ -42,7 +42,7 @@ import de.maxhenkel.pipez.blocks.tileentity.UniversalPipeTileEntity;
 import de.maxhenkel.pipez.blocks.tileentity.UpgradeTileEntity;
 import de.maxhenkel.pipez.items.UpgradeItem;
 import de.maxhenkel.pipez.items.WrenchItem;
-import de.maxhenkel.pipez.utils.EuUtils;
+import de.maxhenkel.pipez.utils.GregTechUtils;
 import de.maxhenkel.pipez.utils.RfUtils;
 
 public class PipeBlock extends Block {
@@ -267,8 +267,8 @@ public class PipeBlock extends Block {
             return null;
         }
         TileEntity te = world.getTileEntity(x, y, z);
-        if (te instanceof PipeTileEntity) {
-            return (PipeTileEntity) te;
+        if (te instanceof PipeTileEntity pipeTe) {
+            return pipeTe;
         }
         return null;
     }
@@ -332,7 +332,7 @@ public class PipeBlock extends Block {
         world.markBlockForUpdate(x, y, z);
         world.notifyBlocksOfNeighborChange(x, y, z, this);
         if (isEuVariant(world.getBlockMetadata(x, y, z))) {
-            EuUtils.notifyGtCableUpdate(world, x, y, z);
+            GregTechUtils.notifyGtCableUpdate(world, x, y, z);
         }
     }
 
@@ -355,7 +355,7 @@ public class PipeBlock extends Block {
         world.markBlockForUpdate(x, y, z);
         world.notifyBlocksOfNeighborChange(x, y, z, this);
         if (isEuVariant(world.getBlockMetadata(x, y, z))) {
-            EuUtils.notifyGtCableUpdate(world, x, y, z);
+            GregTechUtils.notifyGtCableUpdate(world, x, y, z);
         }
     }
 
@@ -383,23 +383,44 @@ public class PipeBlock extends Block {
         if (te == null || te instanceof PipeTileEntity) {
             return false;
         }
+        ForgeDirection opposite = facing.getOpposite();
         int variant = getVariant(world.getBlockMetadata(x, y, z));
         if (variant >= EU_START) {
-            return EuUtils.canConnectEu(te, facing.getOpposite());
+            return GregTechUtils.canConnectEu(te, opposite);
         }
         switch (variant) {
             case ITEM:
-                return te instanceof IInventory;
+                return canConnectItem(te, opposite);
             case FLUID:
-                return te instanceof IFluidHandler;
+                return canConnectFluid(te, opposite);
             case ENERGY:
-                return RfUtils.canConnectEnergy(te, facing.getOpposite());
+                return RfUtils.canConnectEnergy(te, opposite);
             case UNIVERSAL:
-                return te instanceof IInventory || te instanceof IFluidHandler
-                    || RfUtils.canConnectEnergy(te, facing.getOpposite());
+                return canConnectItem(te, opposite) || canConnectFluid(te, opposite)
+                    || RfUtils.canConnectEnergy(te, opposite);
             default:
                 return false;
         }
+    }
+
+    public static boolean canConnectItem(TileEntity te, ForgeDirection side) {
+        if (!(te instanceof IInventory) || te instanceof PipeTileEntity) {
+            return false;
+        }
+        if (GregTechUtils.isGregTechTileEntity(te)) {
+            return GregTechUtils.canConnectItem(te, side);
+        }
+        return true;
+    }
+
+    public static boolean canConnectFluid(TileEntity te, ForgeDirection side) {
+        if (!(te instanceof IFluidHandler) || te instanceof PipeTileEntity) {
+            return false;
+        }
+        if (GregTechUtils.isGregTechTileEntity(te)) {
+            return GregTechUtils.canConnectFluid(te, side);
+        }
+        return true;
     }
 
     public boolean isPipe(IBlockAccess world, int x, int y, int z, ForgeDirection facing) {
@@ -417,20 +438,20 @@ public class PipeBlock extends Block {
         super.onBlockAdded(world, x, y, z);
         PipeTileEntity.markPipesDirty(world, x, y, z);
         if (isEuVariant(world.getBlockMetadata(x, y, z))) {
-            EuUtils.notifyGtCableUpdate(world, x, y, z);
+            GregTechUtils.notifyGtCableUpdate(world, x, y, z);
         }
     }
 
     @Override
     public void breakBlock(World world, int x, int y, int z, Block block, int meta) {
         TileEntity te = world.getTileEntity(x, y, z);
-        if (te instanceof UpgradeTileEntity) {
-            ((UpgradeTileEntity) te).dropAllUpgrades();
+        if (te instanceof UpgradeTileEntity upgradeTe) {
+            upgradeTe.dropAllUpgrades();
         }
         super.breakBlock(world, x, y, z, block, meta);
         PipeTileEntity.markPipesDirtyAround(world, x, y, z);
         if (isEuVariant(meta)) {
-            EuUtils.notifyGtCableUpdate(world, x, y, z);
+            GregTechUtils.notifyGtCableUpdate(world, x, y, z);
         }
     }
 
@@ -496,10 +517,9 @@ public class PipeBlock extends Block {
             && side != null
             && side != ForgeDirection.UNKNOWN) {
             TileEntity te = world.getTileEntity(x, y, z);
-            if (!(te instanceof UpgradeTileEntity)) {
+            if (!(te instanceof UpgradeTileEntity upgradeTe)) {
                 return false;
             }
-            UpgradeTileEntity upgradeTe = (UpgradeTileEntity) te;
             if (!upgradeTe.isExtracting(side)) {
                 return false;
             }
@@ -538,10 +558,10 @@ public class PipeBlock extends Block {
         }
         if (side != null && side != ForgeDirection.UNKNOWN && isExtracting(world, x, y, z, side)) {
             TileEntity te = world.getTileEntity(x, y, z);
-            if (te instanceof PipeLogicTileEntity) {
+            if (te instanceof PipeLogicTileEntity pipeLogic) {
                 if (!world.isRemote) {
                     GuiFactories.sidedTileEntity()
-                        .open(player, (PipeLogicTileEntity) te, side);
+                        .open(player, pipeLogic, side);
                 }
                 return true;
             }

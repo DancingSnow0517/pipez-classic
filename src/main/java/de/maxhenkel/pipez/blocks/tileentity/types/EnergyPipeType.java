@@ -93,7 +93,8 @@ public class EnergyPipeType extends PipeType<Void> {
         }
         TileEntity sourceTe = extractingConnection.getTileEntity();
         ForgeDirection sourceSide = extractingConnection.getDirection();
-        if (!RfUtils.isEnergyProvider(sourceTe, sourceSide) || RfUtils.getEnergyStored(sourceTe, sourceSide) <= 0) {
+        if (sourceTe == null || !RfUtils.isEnergyProvider(sourceTe, sourceSide)
+            || RfUtils.getEnergyStored(sourceTe, sourceSide) <= 0) {
             return;
         }
 
@@ -136,18 +137,22 @@ public class EnergyPipeType extends PipeType<Void> {
                 int index = (i + p) % connections.size();
                 PipeTileEntity.Connection connection = connections.get(index);
                 TileEntity destTe = connection.getTileEntity();
-                if (RfUtils.isEnergyReceiver(destTe, connection.getDirection())
+                if (destTe != null && RfUtils.isEnergyReceiver(destTe, connection.getDirection())
                     && RfUtils.receiveEnergy(destTe, connection.getDirection(), 1, true) >= 1) {
                     destinations.add(connection);
                 }
             }
 
             for (PipeTileEntity.Connection destConn : destinations) {
+                TileEntity destTe = destConn.getTileEntity();
+                if (destTe == null) {
+                    p = (p + 1) % connections.size();
+                    continue;
+                }
                 int share = Math.min(Math.max(completeAmount / destinations.size(), 1), energyToTransfer);
                 int simExtract = RfUtils.extractEnergy(sourceTe, sourceSide, share, true);
                 if (simExtract > 0) {
-                    int accepted = RfUtils
-                        .receiveEnergy(destConn.getTileEntity(), destConn.getDirection(), simExtract, false);
+                    int accepted = RfUtils.receiveEnergy(destTe, destConn.getDirection(), simExtract, false);
                     if (accepted > 0) {
                         RfUtils.extractEnergy(sourceTe, sourceSide, accepted, false);
                         energyToTransfer -= accepted;
@@ -184,7 +189,7 @@ public class EnergyPipeType extends PipeType<Void> {
                 int index = (i + p) % connections.size();
                 PipeTileEntity.Connection connection = connections.get(index);
                 TileEntity destTe = connection.getTileEntity();
-                if (RfUtils.isEnergyReceiver(destTe, connection.getDirection())
+                if (destTe != null && RfUtils.isEnergyReceiver(destTe, connection.getDirection())
                     && RfUtils.receiveEnergy(destTe, connection.getDirection(), maxReceive, true) >= 1) {
                     destinations.add(connection);
                     destIndices.add(index);
@@ -193,15 +198,15 @@ public class EnergyPipeType extends PipeType<Void> {
 
             for (int i = 0; i < destinations.size(); i++) {
                 PipeTileEntity.Connection destConn = destinations.get(i);
-                int maxTransfer = Math.min(Math.max(maxReceive / destinations.size(), 1), energyToTransfer);
-                int inserted = RfUtils.receiveEnergy(
-                    destConn.getTileEntity(),
-                    destConn.getDirection(),
-                    Math.min(maxTransfer, maxReceive),
-                    simulate);
-                if (inserted > 0) {
-                    energyToTransfer -= inserted;
-                    actuallyTransferred += inserted;
+                TileEntity destTe = destConn.getTileEntity();
+                if (destTe != null) {
+                    int maxTransfer = Math.min(Math.max(maxReceive / destinations.size(), 1), energyToTransfer);
+                    int inserted = RfUtils
+                        .receiveEnergy(destTe, destConn.getDirection(), Math.min(maxTransfer, maxReceive), simulate);
+                    if (inserted > 0) {
+                        energyToTransfer -= inserted;
+                        actuallyTransferred += inserted;
+                    }
                 }
                 p = (destIndices.get(i) + 1) % connections.size();
                 if (energyToTransfer <= 0) {
@@ -230,7 +235,7 @@ public class EnergyPipeType extends PipeType<Void> {
                     break;
                 }
                 TileEntity destTe = connection.getTileEntity();
-                if (!RfUtils.isEnergyReceiver(destTe, connection.getDirection())) {
+                if (destTe == null || !RfUtils.isEnergyReceiver(destTe, connection.getDirection())) {
                     continue;
                 }
                 int simExtract = RfUtils.extractEnergy(sourceTe, sourceSide, energyToTransfer, true);
@@ -263,7 +268,7 @@ public class EnergyPipeType extends PipeType<Void> {
                     break;
                 }
                 TileEntity destTe = connection.getTileEntity();
-                if (!RfUtils.isEnergyReceiver(destTe, connection.getDirection())) {
+                if (destTe == null || !RfUtils.isEnergyReceiver(destTe, connection.getDirection())) {
                     continue;
                 }
                 int inserted = RfUtils

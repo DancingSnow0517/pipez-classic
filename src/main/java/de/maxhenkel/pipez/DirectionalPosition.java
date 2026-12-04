@@ -58,10 +58,9 @@ public class DirectionalPosition {
         if (this == o) {
             return true;
         }
-        if (!(o instanceof DirectionalPosition)) {
+        if (!(o instanceof DirectionalPosition that)) {
             return false;
         }
-        DirectionalPosition that = (DirectionalPosition) o;
         return pos.equals(that.pos) && direction == that.direction;
     }
 
