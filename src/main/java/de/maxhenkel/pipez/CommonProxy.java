@@ -2,6 +2,7 @@ package de.maxhenkel.pipez;
 
 import net.minecraftforge.common.MinecraftForge;
 
+import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.event.FMLInitializationEvent;
 import cpw.mods.fml.common.event.FMLInterModComms;
@@ -25,7 +26,11 @@ public class CommonProxy {
     }
 
     public void init(FMLInitializationEvent event) {
-        MinecraftForge.EVENT_BUS.register(new BlockEvents());
+        BlockEvents blockEvents = new BlockEvents();
+        MinecraftForge.EVENT_BUS.register(blockEvents);
+        FMLCommonHandler.instance()
+            .bus()
+            .register(blockEvents);
 
         if (Loader.isModLoaded("Waila")) {
             FMLInterModComms.sendMessage(

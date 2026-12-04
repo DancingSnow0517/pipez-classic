@@ -18,7 +18,9 @@ import gregtech.api.interfaces.tileentity.IEnergyConnected;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.BaseMetaPipeEntity;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
+import gregtech.api.metatileentity.MetaPipeEntity;
 import gregtech.api.metatileentity.MetaTileEntity;
+import gregtech.api.metatileentity.implementations.MTECable;
 import gregtech.common.covers.Cover;
 import gregtech.common.covers.CoverFluidRegulator;
 
@@ -81,6 +83,17 @@ public final class GregTechUtils {
             return 0L;
         }
         return GtBridge.injectEu(te, side, voltage, amperage);
+    }
+
+    public static boolean tryConnectCable(TileEntity te, ForgeDirection side, long pipeVoltage) {
+        return isGregTechLoaded() && GtBridge.tryConnectCable(te, side, pipeVoltage);
+    }
+
+    public static void syncGtCableConnections(World world, int x, int y, int z) {
+        if (!isGregTechLoaded() || world.isRemote) {
+            return;
+        }
+        GtBridge.syncGtCableConnections(world, x, y, z);
     }
 
     public static void notifyGtCableUpdate(World world, int x, int y, int z) {
@@ -156,11 +169,23 @@ public final class GregTechUtils {
         }
 
         static boolean isGtCable(TileEntity te) {
-            return te instanceof BaseMetaPipeEntity bmpe && bmpe.getMetaTileEntity() instanceof IMetaTileEntityCable;
+            return te instanceof BaseMetaPipeEntity bmpe && bmpe.canAccessData()
+                && bmpe.getMetaTileEntity() instanceof IMetaTileEntityCable;
+        }
+
+        private static boolean isCableConnectedAtSide(BaseMetaPipeEntity bmpe, ForgeDirection side) {
+            if (bmpe.isServerSide() && bmpe.getMetaTileEntity() instanceof MetaPipeEntity pipe) {
+                return pipe.isConnectedAtSide(side);
+            }
+            return (bmpe.getConnections() & side.flag) != 0;
         }
 
         static boolean canConnectEu(TileEntity te, ForgeDirection side) {
-            if (te instanceof BaseMetaPipeEntity bmpe && bmpe.getMetaTileEntity() instanceof IMetaTileEntityCable) {
+            if (te instanceof BaseMetaPipeEntity bmpe && bmpe.canAccessData()
+                && bmpe.getMetaTileEntity() instanceof IMetaTileEntityCable) {
+                if (!isCableConnectedAtSide(bmpe, side)) {
+                    return false;
+                }
                 Cover cover = bmpe.getCoverAtSide(side);
                 return cover.letsEnergyIn() || cover.letsEnergyOut();
             }
@@ -171,8 +196,9 @@ public final class GregTechUtils {
         }
 
         static boolean isEuReceiver(TileEntity te, ForgeDirection side) {
-            if (isGtCable(te)) {
-                return true;
+            if (te instanceof BaseMetaPipeEntity bmpe && bmpe.canAccessData()
+                && bmpe.getMetaTileEntity() instanceof IMetaTileEntityCable) {
+                return isCableConnectedAtSide(bmpe, side);
             }
             if (te instanceof IEnergyConnected energy) {
                 return energy.inputEnergyFrom(side, false);
@@ -185,8 +211,8 @@ public final class GregTechUtils {
                 return bmte.inputEnergyFrom(side) && bmte.canAcceptEnergyThisTick();
             }
             if (te instanceof BaseMetaPipeEntity bmpe) {
-                if (bmpe.getMetaTileEntity() instanceof IMetaTileEntityCable) {
-                    return (bmpe.getConnections() & side.flag) != 0;
+                if (bmpe.canAccessData() && bmpe.getMetaTileEntity() instanceof IMetaTileEntityCable) {
+                    return isCableConnectedAtSide(bmpe, side);
                 }
                 return false;
             }
@@ -194,6 +220,36 @@ public final class GregTechUtils {
                 return energy.inputEnergyFrom(side);
             }
             return false;
+        }
+
+        static boolean tryConnectCable(TileEntity te, ForgeDirection side, long pipeVoltage) {
+            if (!(te instanceof BaseMetaPipeEntity bmpe) || !bmpe.canAccessData()) {
+                return false;
+            }
+            if (!(bmpe.getMetaTileEntity() instanceof MTECable cable)) {
+                return false;
+            }
+            if (pipeVoltage < cable.mVoltage) {
+                return false;
+            }
+            if (cable.connect(side) > 0) {
+                bmpe.updateConnections();
+                bmpe.syncConnectionToClient();
+                return true;
+            }
+            return false;
+        }
+
+        static void syncGtCableConnections(World world, int x, int y, int z) {
+            if (!world.blockExists(x, y, z)) {
+                return;
+            }
+            TileEntity te = world.getTileEntity(x, y, z);
+            if (te instanceof BaseMetaPipeEntity bmpe && bmpe.canAccessData()
+                && bmpe.getMetaTileEntity() instanceof IMetaTileEntityCable) {
+                bmpe.updateConnections();
+                bmpe.syncConnectionToClient();
+            }
         }
 
         static long injectEu(TileEntity te, ForgeDirection side, long voltage, long amperage) {

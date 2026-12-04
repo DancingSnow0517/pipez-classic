@@ -1,5 +1,9 @@
 package de.maxhenkel.pipez.events;
 
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.List;
+
 import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -14,14 +18,19 @@ import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 
 import cpw.mods.fml.common.eventhandler.Event;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.TickEvent;
 import de.maxhenkel.pipez.BlockPos;
 import de.maxhenkel.pipez.DirectionalPosition;
 import de.maxhenkel.pipez.blocks.PipeBlock;
+import de.maxhenkel.pipez.blocks.tileentity.PipeTileEntity;
 import de.maxhenkel.pipez.items.FilterDestinationToolItem;
 import de.maxhenkel.pipez.items.UpgradeItem;
 import de.maxhenkel.pipez.items.WrenchItem;
+import de.maxhenkel.pipez.utils.GregTechUtils;
 
 public class BlockEvents {
+
+    private final List<PendingCableRefresh> pendingCableRefreshes = new ArrayList<>();
 
     @SubscribeEvent
     public void onPlayerInteract(PlayerInteractEvent event) {
@@ -37,6 +46,44 @@ public class BlockEvents {
             return;
         }
         handleSneakPipeInteract(event);
+        if (!event.isCanceled()) {
+            scheduleCableRefreshIfNeeded(event.world, event.x, event.y, event.z);
+        }
+    }
+
+    @SubscribeEvent
+    public void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END || pendingCableRefreshes.isEmpty()) {
+            return;
+        }
+        for (int i = 0; i < pendingCableRefreshes.size(); i++) {
+            PendingCableRefresh entry = pendingCableRefreshes.get(i);
+            World world = entry.world.get();
+            if (world == null || world.isRemote || !world.blockExists(entry.x, entry.y, entry.z)) {
+                continue;
+            }
+            GregTechUtils.syncGtCableConnections(world, entry.x, entry.y, entry.z);
+            PipeTileEntity.markPipesDirtyAround(world, entry.x, entry.y, entry.z);
+            for (ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {
+                int nx = entry.x + dir.offsetX;
+                int ny = entry.y + dir.offsetY;
+                int nz = entry.z + dir.offsetZ;
+                if (world.blockExists(nx, ny, nz) && world.getBlock(nx, ny, nz) instanceof PipeBlock) {
+                    world.markBlockForUpdate(nx, ny, nz);
+                }
+            }
+        }
+        pendingCableRefreshes.clear();
+    }
+
+    private void scheduleCableRefreshIfNeeded(World world, int x, int y, int z) {
+        if (!GregTechUtils.isGregTechLoaded() || !world.blockExists(x, y, z)) {
+            return;
+        }
+        TileEntity te = world.getTileEntity(x, y, z);
+        if (te != null && GregTechUtils.isGtCable(te)) {
+            pendingCableRefreshes.add(new PendingCableRefresh(world, x, y, z));
+        }
     }
 
     private boolean handleDestinationTool(PlayerInteractEvent event) {
@@ -106,5 +153,20 @@ public class BlockEvents {
         Vec3 look = player.getLook(1.0F);
         Vec3 end = start.addVector(look.xCoord * reach, look.yCoord * reach, look.zCoord * reach);
         return pipe.collisionRayTrace(world, x, y, z, start, end);
+    }
+
+    private static final class PendingCableRefresh {
+
+        final WeakReference<World> world;
+        final int x;
+        final int y;
+        final int z;
+
+        PendingCableRefresh(World world, int x, int y, int z) {
+            this.world = new WeakReference<>(world);
+            this.x = x;
+            this.y = y;
+            this.z = z;
+        }
     }
 }
