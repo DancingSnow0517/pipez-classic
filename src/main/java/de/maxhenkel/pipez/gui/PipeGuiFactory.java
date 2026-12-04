@@ -7,6 +7,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.JsonToNBT;
 import net.minecraft.nbt.NBTBase;
@@ -94,8 +95,10 @@ public final class PipeGuiFactory {
         final FilterEditorState editorState = new FilterEditorState();
         ModularPanel panel = ModularPanel.defaultPanel("pipez_extract", 176, 198);
 
-        IPanelHandler filterPanelHandler = IPanelHandler
-            .simple(panel, (mainPanel, player) -> buildFilterEditorPanel(mainPanel, syncManager, editorState), true);
+        IPanelHandler filterPanelHandler = IPanelHandler.simple(
+            panel,
+            (mainPanel, player) -> buildFilterEditorPanel(mainPanel, player, syncManager, editorState),
+            true);
 
         Predicate<ItemStack> onPlayerInventoryShiftClick = stack -> {
             if (filterPanelHandler.isPanelOpen()) {
@@ -136,6 +139,7 @@ public final class PipeGuiFactory {
         };
 
         FilterListWidget filterList = new FilterListWidget(
+            data.getPlayer(),
             pipe.getPos(),
             () -> pipe.getFilters(side, pipeTypes[currentIndex[0]]),
             () -> Upgrade.canChangeFilter(pipe.getUpgrade(side)) && pipeTypes[currentIndex[0]].hasFilter(),
@@ -329,8 +333,8 @@ public final class PipeGuiFactory {
         return panel;
     }
 
-    private static ModularPanel buildFilterEditorPanel(ModularPanel mainPanel, PanelSyncManager syncManager,
-        FilterEditorState state) {
+    private static ModularPanel buildFilterEditorPanel(ModularPanel mainPanel, EntityPlayer player,
+        PanelSyncManager syncManager, FilterEditorState state) {
         ModularPanel subPanel = ModularPanel.defaultPanel("pipez_filter", 176, 128);
         subPanel.pos(mainPanel.getArea().x, Math.max(4, mainPanel.getArea().y - 16));
 
@@ -378,6 +382,7 @@ public final class PipeGuiFactory {
 
         // NEI drag-and-drop & cursor ghost slot
         FilterGhostSlotWidget ghostSlot = new FilterGhostSlotWidget(
+            player,
             () -> state.filter,
             stack -> onInsertStack(state, itemField, nbtField, stack),
             () -> {
@@ -406,16 +411,19 @@ public final class PipeGuiFactory {
                 .asWidget()
                 .pos(8, 71));
 
-        DestinationGhostSlotWidget destinationSlot = new DestinationGhostSlotWidget(() -> state.filter, stack -> {
-            if (state.filter == null) {
-                return;
-            }
-            if (stack == null || !(stack.getItem() instanceof FilterDestinationToolItem)) {
-                state.filter.setDestination(null);
-                return;
-            }
-            state.filter.setDestination(FilterDestinationToolItem.getDestination(stack));
-        });
+        DestinationGhostSlotWidget destinationSlot = new DestinationGhostSlotWidget(
+            player,
+            () -> state.filter,
+            stack -> {
+                if (state.filter == null) {
+                    return;
+                }
+                if (stack == null || !(stack.getItem() instanceof FilterDestinationToolItem)) {
+                    state.filter.setDestination(null);
+                    return;
+                }
+                state.filter.setDestination(FilterDestinationToolItem.getDestination(stack));
+            });
         destinationSlot.pos(7, 81);
         subPanel.child(destinationSlot);
 

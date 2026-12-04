@@ -15,7 +15,6 @@ import com.cleanroommc.modularui.drawable.GuiDraw;
 import com.cleanroommc.modularui.drawable.GuiTextures;
 import com.cleanroommc.modularui.screen.viewport.ModularGuiContext;
 import com.cleanroommc.modularui.theme.WidgetThemeEntry;
-import com.cleanroommc.modularui.utils.Platform;
 import com.cleanroommc.modularui.widget.Widget;
 
 import de.maxhenkel.pipez.DirectionalPosition;
@@ -25,10 +24,13 @@ public class DestinationGhostSlotWidget extends Widget<DestinationGhostSlotWidge
 
     private static final int HOVER_COLOR = 0x80FFFFFF;
 
+    private final EntityPlayer player;
     private final Supplier<Filter<?, ?>> filterSupplier;
     private final Consumer<ItemStack> onInsertDestination;
 
-    public DestinationGhostSlotWidget(Supplier<Filter<?, ?>> filterSupplier, Consumer<ItemStack> onInsertDestination) {
+    public DestinationGhostSlotWidget(EntityPlayer player, Supplier<Filter<?, ?>> filterSupplier,
+        Consumer<ItemStack> onInsertDestination) {
+        this.player = player;
         this.filterSupplier = filterSupplier;
         this.onInsertDestination = onInsertDestination;
         size(18, 18);
@@ -50,7 +52,6 @@ public class DestinationGhostSlotWidget extends Widget<DestinationGhostSlotWidge
         Filter<?, ?> filter = filterSupplier.get();
         if (filter != null && filter.getDestination() != null) {
             DirectionalPosition dst = filter.getDestination();
-            EntityPlayer player = Platform.getClientPlayer();
             ItemStack blockStack = FilterDisplayHelper
                 .getDestinationBlockStack(player != null ? player.worldObj : null, dst);
             GuiDraw.drawItem(blockStack, 1, 1, 16, 16, context.getCurrentDrawingZ());
@@ -67,7 +68,6 @@ public class DestinationGhostSlotWidget extends Widget<DestinationGhostSlotWidge
             Interactable.playButtonClickSound();
             return Result.SUCCESS;
         }
-        EntityPlayer player = Platform.getClientPlayer();
         ItemStack cursor = player != null ? player.inventory.getItemStack() : null;
         onInsertDestination.accept(cursor);
         Interactable.playButtonClickSound();

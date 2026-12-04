@@ -63,6 +63,14 @@ public class ItemPipeType extends PipeType<ItemStack> {
     }
 
     @Override
+    public NBTTagCompound writeTransferTooltip(PipeLogicTileEntity tileEntity, @Nullable Upgrade upgrade) {
+        return createLocalizedTooltip(
+            "tooltip.pipez.rate.item",
+            TooltipArg.literal(getRate(upgrade)),
+            TooltipArg.literal(getSpeed(upgrade)));
+    }
+
+    @Override
     public void tick(PipeLogicTileEntity tileEntity) {
         long worldTime = tileEntity.getWorldObj()
             .getTotalWorldTime();

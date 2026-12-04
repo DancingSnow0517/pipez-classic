@@ -59,6 +59,11 @@ public class FluidPipeType extends PipeType<Fluid> {
     }
 
     @Override
+    public NBTTagCompound writeTransferTooltip(PipeLogicTileEntity tileEntity, @Nullable Upgrade upgrade) {
+        return createLocalizedTooltip("tooltip.pipez.rate.fluid", TooltipArg.literal(getRate(upgrade)));
+    }
+
+    @Override
     public void tick(PipeLogicTileEntity tileEntity) {
         for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
             if (!tileEntity.isExtracting(side)) {

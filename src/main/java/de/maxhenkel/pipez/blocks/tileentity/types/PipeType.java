@@ -8,6 +8,7 @@ import javax.annotation.Nullable;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.util.StatCollector;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import de.maxhenkel.pipez.DirectionalPosition;
@@ -39,6 +40,71 @@ public abstract class PipeType<T> {
 
     public String getTransferText(PipeLogicTileEntity tileEntity, @Nullable Upgrade upgrade) {
         return getTransferText(upgrade);
+    }
+
+    public NBTTagCompound writeTransferTooltip(PipeLogicTileEntity tileEntity, @Nullable Upgrade upgrade) {
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setString("Raw", getTransferText(tileEntity, upgrade));
+        return tag;
+    }
+
+    protected static NBTTagCompound createLocalizedTooltip(String key, TooltipArg... args) {
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setString("Key", key);
+        if (args.length > 0) {
+            NBTTagList argList = new NBTTagList();
+            for (TooltipArg arg : args) {
+                NBTTagCompound argTag = new NBTTagCompound();
+                argTag.setString("Value", arg.value);
+                if (arg.translate) {
+                    argTag.setBoolean("Translate", true);
+                }
+                argList.appendTag(argTag);
+            }
+            tag.setTag("Args", argList);
+        }
+        return tag;
+    }
+
+    @Nullable
+    public static String readTransferTooltip(NBTTagCompound tag) {
+        if (tag.hasKey("Key", 8)) {
+            String key = tag.getString("Key");
+            if (!tag.hasKey("Args", 9)) {
+                return StatCollector.translateToLocal(key);
+            }
+            NBTTagList argList = tag.getTagList("Args", 10);
+            Object[] resolved = new Object[argList.tagCount()];
+            for (int i = 0; i < argList.tagCount(); i++) {
+                NBTTagCompound argTag = argList.getCompoundTagAt(i);
+                String value = argTag.getString("Value");
+                resolved[i] = argTag.getBoolean("Translate") ? StatCollector.translateToLocal(value) : value;
+            }
+            return StatCollector.translateToLocalFormatted(key, resolved);
+        }
+        if (tag.hasKey("Raw", 8)) {
+            return tag.getString("Raw");
+        }
+        return null;
+    }
+
+    protected static final class TooltipArg {
+
+        final String value;
+        final boolean translate;
+
+        private TooltipArg(String value, boolean translate) {
+            this.value = value;
+            this.translate = translate;
+        }
+
+        public static TooltipArg literal(Object value) {
+            return new TooltipArg(String.valueOf(value), false);
+        }
+
+        public static TooltipArg translated(String key) {
+            return new TooltipArg(key, true);
+        }
     }
 
     public boolean hasFilter() {

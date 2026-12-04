@@ -7,6 +7,7 @@ import javax.annotation.Nullable;
 
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
@@ -69,6 +70,13 @@ public class EuPipeType extends PipeType<Void> {
     @Override
     public String getTransferText(PipeLogicTileEntity tileEntity, @Nullable Upgrade upgrade) {
         return StatCollector.translateToLocalFormatted("tooltip.pipez.rate.eu", formatAmps(upgrade));
+    }
+
+    @Override
+    public NBTTagCompound writeTransferTooltip(PipeLogicTileEntity tileEntity, @Nullable Upgrade upgrade) {
+        TooltipArg ampsArg = upgrade == Upgrade.INFINITY ? TooltipArg.translated("tooltip.pipez.rate.infinity")
+            : TooltipArg.literal(getRate(upgrade));
+        return createLocalizedTooltip("tooltip.pipez.rate.eu", ampsArg);
     }
 
     private String formatAmps(@Nullable Upgrade upgrade) {

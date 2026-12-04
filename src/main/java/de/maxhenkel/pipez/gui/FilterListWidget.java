@@ -30,7 +30,6 @@ import com.cleanroommc.modularui.integration.recipeviewer.RecipeViewerGhostIngre
 import com.cleanroommc.modularui.screen.viewport.ModularGuiContext;
 import com.cleanroommc.modularui.theme.WidgetThemeEntry;
 import com.cleanroommc.modularui.utils.Alignment;
-import com.cleanroommc.modularui.utils.Platform;
 import com.cleanroommc.modularui.widget.Widget;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.ListWidget;
@@ -51,6 +50,7 @@ public class FilterListWidget extends ListWidget<IWidget, FilterListWidget>
     private static final int CARD_HEIGHT = 24;
     private static final long DOUBLE_CLICK_MS = 350L;
 
+    private final EntityPlayer player;
     private final BlockPos pipePos;
     private final Supplier<List<Filter<?, ?>>> filtersSupplier;
     private final BooleanSupplier canModifySupplier;
@@ -69,9 +69,10 @@ public class FilterListWidget extends ListWidget<IWidget, FilterListWidget>
     private int savedScrollY;
     private boolean restoreScroll;
 
-    public FilterListWidget(BlockPos pipePos, Supplier<List<Filter<?, ?>>> filtersSupplier,
+    public FilterListWidget(EntityPlayer player, BlockPos pipePos, Supplier<List<Filter<?, ?>>> filtersSupplier,
         BooleanSupplier canModifySupplier, Consumer<ItemStack> onQuickAddStack,
         Consumer<Filter<?, ?>> onDoubleClickFilter) {
+        this.player = player;
         this.pipePos = pipePos;
         this.filtersSupplier = filtersSupplier;
         this.canModifySupplier = canModifySupplier;
@@ -198,7 +199,7 @@ public class FilterListWidget extends ListWidget<IWidget, FilterListWidget>
             .padding(3, 2)
             .childPadding(4);
 
-        row.child(new FilterIconWidget(filter));
+        row.child(new FilterIconWidget(player, filter));
 
         Flow textCol = Flow.column()
             .expanded()
@@ -227,7 +228,7 @@ public class FilterListWidget extends ListWidget<IWidget, FilterListWidget>
         row.child(textCol);
 
         if (filter.getDestination() != null) {
-            row.child(new DestinationIconWidget(filter.getDestination(), pipePos));
+            row.child(new DestinationIconWidget(player, filter.getDestination(), pipePos));
         }
 
         card.child(row);
@@ -243,8 +244,7 @@ public class FilterListWidget extends ListWidget<IWidget, FilterListWidget>
                 .hollow(1));
     }
 
-    private static String buildTitle(Filter<?, ?> filter) {
-        EntityPlayer player = Platform.getClientPlayer();
+    private String buildTitle(Filter<?, ?> filter) {
         long worldTime = player != null && player.worldObj != null ? player.worldObj.getTotalWorldTime() : 0L;
         String displayName = FilterDisplayHelper.getFilterDisplayName(filter, worldTime);
         if (displayName != null && filter.getTag() != null) {
@@ -302,14 +302,15 @@ public class FilterListWidget extends ListWidget<IWidget, FilterListWidget>
 
     private static final class FilterIconWidget extends Widget<FilterIconWidget> {
 
+        private final EntityPlayer player;
         private final Filter<?, ?> filter;
 
-        FilterIconWidget(Filter<?, ?> filter) {
+        FilterIconWidget(EntityPlayer player, Filter<?, ?> filter) {
+            this.player = player;
             this.filter = filter;
             size(16, 16);
             tooltipAutoUpdate(true);
             tooltipDynamic(tooltip -> {
-                EntityPlayer player = Platform.getClientPlayer();
                 long worldTime = player != null && player.worldObj != null ? player.worldObj.getTotalWorldTime() : 0L;
                 List<String> lines = FilterDisplayHelper.getFilterTooltip(filter, player, worldTime, true);
                 if (!lines.isEmpty()) {
@@ -323,7 +324,6 @@ public class FilterListWidget extends ListWidget<IWidget, FilterListWidget>
             if (filter.getTag() == null) {
                 return;
             }
-            EntityPlayer player = Platform.getClientPlayer();
             long worldTime = player != null && player.worldObj != null ? player.worldObj.getTotalWorldTime() : 0L;
             if (filter instanceof ItemFilter) {
                 ItemStack stack = FilterDisplayHelper.getDisplayItemStack((ItemFilter) filter, worldTime);
@@ -341,14 +341,15 @@ public class FilterListWidget extends ListWidget<IWidget, FilterListWidget>
 
     private static final class DestinationIconWidget extends Widget<DestinationIconWidget> {
 
+        private final EntityPlayer player;
         private final DirectionalPosition destination;
 
-        DestinationIconWidget(DirectionalPosition destination, BlockPos pipePos) {
+        DestinationIconWidget(EntityPlayer player, DirectionalPosition destination, BlockPos pipePos) {
+            this.player = player;
             this.destination = destination;
             size(16, 16);
             tooltipAutoUpdate(true);
             tooltipDynamic(tooltip -> {
-                EntityPlayer player = Platform.getClientPlayer();
                 List<String> lines = FilterDisplayHelper
                     .getDestinationTooltip(player != null ? player.worldObj : null, destination, pipePos);
                 if (!lines.isEmpty()) {
@@ -359,7 +360,6 @@ public class FilterListWidget extends ListWidget<IWidget, FilterListWidget>
 
         @Override
         public void draw(ModularGuiContext context, WidgetThemeEntry<?> widgetTheme) {
-            EntityPlayer player = Platform.getClientPlayer();
             ItemStack blockStack = FilterDisplayHelper
                 .getDestinationBlockStack(player != null ? player.worldObj : null, destination);
             GuiDraw.drawItem(blockStack, 0, 0, 16, 16, context.getCurrentDrawingZ());

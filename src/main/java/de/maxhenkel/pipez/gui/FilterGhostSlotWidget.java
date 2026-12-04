@@ -16,7 +16,6 @@ import com.cleanroommc.modularui.drawable.GuiTextures;
 import com.cleanroommc.modularui.integration.recipeviewer.RecipeViewerGhostIngredientSlot;
 import com.cleanroommc.modularui.screen.viewport.ModularGuiContext;
 import com.cleanroommc.modularui.theme.WidgetThemeEntry;
-import com.cleanroommc.modularui.utils.Platform;
 import com.cleanroommc.modularui.widget.Widget;
 
 import de.maxhenkel.pipez.Filter;
@@ -28,12 +27,14 @@ public class FilterGhostSlotWidget extends Widget<FilterGhostSlotWidget>
 
     private static final int HOVER_COLOR = 0x80FFFFFF;
 
+    private final EntityPlayer player;
     private final Supplier<Filter<?, ?>> filterSupplier;
     private final Consumer<ItemStack> onInsertStack;
     private final Runnable onClear;
 
-    public FilterGhostSlotWidget(Supplier<Filter<?, ?>> filterSupplier, Consumer<ItemStack> onInsertStack,
-        Runnable onClear) {
+    public FilterGhostSlotWidget(EntityPlayer player, Supplier<Filter<?, ?>> filterSupplier,
+        Consumer<ItemStack> onInsertStack, Runnable onClear) {
+        this.player = player;
         this.filterSupplier = filterSupplier;
         this.onInsertStack = onInsertStack;
         this.onClear = onClear;
@@ -45,7 +46,6 @@ public class FilterGhostSlotWidget extends Widget<FilterGhostSlotWidget>
             if (filter == null) {
                 return;
             }
-            EntityPlayer player = Platform.getClientPlayer();
             long worldTime = player != null && player.worldObj != null ? player.worldObj.getTotalWorldTime() : 0L;
             List<String> lines = FilterDisplayHelper.getFilterTooltip(filter, player, worldTime, false);
             if (!lines.isEmpty()) {
@@ -58,7 +58,6 @@ public class FilterGhostSlotWidget extends Widget<FilterGhostSlotWidget>
     public void draw(ModularGuiContext context, WidgetThemeEntry<?> widgetTheme) {
         Filter<?, ?> filter = filterSupplier.get();
         if (filter != null && filter.getTag() != null) {
-            EntityPlayer player = Platform.getClientPlayer();
             long worldTime = player != null && player.worldObj != null ? player.worldObj.getTotalWorldTime() : 0L;
             if (filter instanceof ItemFilter) {
                 ItemStack stack = FilterDisplayHelper.getDisplayItemStack((ItemFilter) filter, worldTime);
@@ -84,7 +83,6 @@ public class FilterGhostSlotWidget extends Widget<FilterGhostSlotWidget>
             Interactable.playButtonClickSound();
             return Result.SUCCESS;
         }
-        EntityPlayer player = Platform.getClientPlayer();
         if (player != null) {
             ItemStack cursor = player.inventory.getItemStack();
             if (cursor != null) {

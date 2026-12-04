@@ -6,6 +6,7 @@ import java.util.List;
 import javax.annotation.Nullable;
 
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.StatCollector;
 import net.minecraftforge.common.util.ForgeDirection;
@@ -58,6 +59,11 @@ public class EnergyPipeType extends PipeType<Void> {
     @Override
     public String getTransferText(@Nullable Upgrade upgrade) {
         return StatCollector.translateToLocalFormatted("tooltip.pipez.rate.energy", getRate(upgrade));
+    }
+
+    @Override
+    public NBTTagCompound writeTransferTooltip(PipeLogicTileEntity tileEntity, @Nullable Upgrade upgrade) {
+        return createLocalizedTooltip("tooltip.pipez.rate.energy", TooltipArg.literal(getRate(upgrade)));
     }
 
     @Override

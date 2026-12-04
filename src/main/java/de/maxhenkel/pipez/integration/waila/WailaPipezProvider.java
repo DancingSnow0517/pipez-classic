@@ -7,7 +7,6 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
-import net.minecraft.nbt.NBTTagString;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.StatCollector;
@@ -51,13 +50,26 @@ public class WailaPipezProvider implements IWailaDataProvider {
         if (data == null) {
             return currenttip;
         }
-        if (data.hasKey("PipezUpgradeKey")) {
+        if (data.hasKey("PipezUpgradeStack", 10)) {
+            ItemStack upgradeStack = ItemStack.loadItemStackFromNBT(data.getCompoundTag("PipezUpgradeStack"));
+            if (upgradeStack != null) {
+                currenttip.add(upgradeStack.getDisplayName());
+            }
+        } else if (data.hasKey("PipezUpgradeKey")) {
             String key = data.getString("PipezUpgradeKey");
             currenttip.add(StatCollector.translateToLocal(key));
         } else if (data.hasKey("PipezUpgradeName")) {
             currenttip.add(data.getString("PipezUpgradeName"));
         }
-        if (data.hasKey("PipezTooltips", 9)) {
+        if (data.hasKey("PipezTransferTooltips", 9)) {
+            NBTTagList list = data.getTagList("PipezTransferTooltips", 10);
+            for (int i = 0; i < list.tagCount(); i++) {
+                String line = PipeType.readTransferTooltip(list.getCompoundTagAt(i));
+                if (line != null) {
+                    currenttip.add(line);
+                }
+            }
+        } else if (data.hasKey("PipezTooltips", 9)) {
             NBTTagList list = data.getTagList("PipezTooltips", 8);
             for (int i = 0; i < list.tagCount(); i++) {
                 currenttip.add(list.getStringTagAt(i));
@@ -91,16 +103,22 @@ public class WailaPipezProvider implements IWailaDataProvider {
         if (upgrade == null) {
             tag.setString("PipezUpgradeKey", "tooltip.pipez.no_upgrade");
         } else {
-            tag.setString("PipezUpgradeName", upgrade.getDisplayName());
+            ItemStack displayStack = new ItemStack(upgrade.getItem(), 1, upgrade.getItemDamage());
+            if (upgrade.hasDisplayName()) {
+                displayStack.setStackDisplayName(upgrade.getDisplayName());
+            }
+            NBTTagCompound upgradeTag = new NBTTagCompound();
+            displayStack.writeToNBT(upgradeTag);
+            tag.setTag("PipezUpgradeStack", upgradeTag);
         }
 
         NBTTagList list = new NBTTagList();
         for (PipeType<?> pipeType : pipeTe.getPipeTypes()) {
             if (pipeTe.isEnabled(selectedSide, pipeType)) {
-                list.appendTag(new NBTTagString(pipeType.getTransferText(pipeTe, pipeTe.getUpgrade(selectedSide))));
+                list.appendTag(pipeType.writeTransferTooltip(pipeTe, pipeTe.getUpgrade(selectedSide)));
             }
         }
-        tag.setTag("PipezTooltips", list);
+        tag.setTag("PipezTransferTooltips", list);
         return tag;
     }
 }
