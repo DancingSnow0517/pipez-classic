@@ -25,6 +25,8 @@ import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.fluids.IFluidHandler;
 
 import com.cleanroommc.modularui.factory.GuiFactories;
+import com.gtnewhorizon.gtnhlib.capability.Capabilities;
+import com.gtnewhorizon.gtnhlib.capability.item.ItemSink;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -404,13 +406,13 @@ public class PipeBlock extends Block {
     }
 
     public static boolean canConnectItem(TileEntity te, ForgeDirection side) {
-        if (!(te instanceof IInventory) || te instanceof PipeTileEntity) {
+        if (te instanceof PipeTileEntity) {
             return false;
         }
         if (GregTechUtils.isGregTechTileEntity(te)) {
-            return GregTechUtils.canConnectItem(te, side);
+            return te instanceof IInventory && GregTechUtils.canConnectItem(te, side);
         }
-        return true;
+        return te instanceof IInventory || Capabilities.getCapability(te, ItemSink.class, side) != null;
     }
 
     public static boolean canConnectFluid(TileEntity te, ForgeDirection side) {

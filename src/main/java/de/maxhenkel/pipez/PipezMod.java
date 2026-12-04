@@ -14,7 +14,7 @@ import cpw.mods.fml.common.event.FMLPreInitializationEvent;
     version = Tags.VERSION,
     name = "Pipez",
     acceptedMinecraftVersions = "[1.7.10]",
-    dependencies = "required-after:modularui2;after:gregtech;after:etfuturum")
+    dependencies = "required-after:gtnhlib;required-after:modularui2;after:gregtech;after:etfuturum")
 public class PipezMod {
 
     public static final String MODID = "pipez";

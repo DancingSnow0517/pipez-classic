@@ -23,7 +23,10 @@ import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.fluids.IFluidHandler;
 
-import de.maxhenkel.pipez.BlockPos;
+import com.gtnewhorizon.gtnhlib.blockpos.BlockPos;
+import com.gtnewhorizon.gtnhlib.capability.Capabilities;
+import com.gtnewhorizon.gtnhlib.capability.item.ItemSink;
+
 import de.maxhenkel.pipez.DirectionalPosition;
 import de.maxhenkel.pipez.blocks.PipeBlock;
 import de.maxhenkel.pipez.utils.GregTechUtils;
@@ -456,6 +459,15 @@ public abstract class PipeTileEntity extends TileEntity {
                 return null;
             }
             return InventoryUtils.fromTileEntity(te);
+        }
+
+        @Nullable
+        public ItemSink getItemSink() {
+            TileEntity te = getTileEntity();
+            if (te == null || !PipeBlock.canConnectItem(te, direction)) {
+                return null;
+            }
+            return Capabilities.getCapability(te, ItemSink.class, direction);
         }
 
         @Nullable

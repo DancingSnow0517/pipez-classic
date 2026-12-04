@@ -3,6 +3,8 @@ package de.maxhenkel.pipez;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraftforge.common.util.ForgeDirection;
 
+import com.gtnewhorizon.gtnhlib.blockpos.BlockPos;
+
 import io.netty.buffer.ByteBuf;
 
 public class DirectionalPosition {
@@ -43,12 +45,14 @@ public class DirectionalPosition {
     }
 
     public void toBytes(ByteBuf buf) {
-        pos.toBytes(buf);
+        buf.writeInt(pos.getX());
+        buf.writeInt(pos.getY());
+        buf.writeInt(pos.getZ());
         buf.writeByte(direction.ordinal());
     }
 
     public static DirectionalPosition fromBytes(ByteBuf buf) {
-        BlockPos pos = BlockPos.fromBytes(buf);
+        BlockPos pos = new BlockPos(buf.readInt(), buf.readInt(), buf.readInt());
         ForgeDirection dir = ForgeDirection.getOrientation(buf.readByte());
         return new DirectionalPosition(pos, dir);
     }

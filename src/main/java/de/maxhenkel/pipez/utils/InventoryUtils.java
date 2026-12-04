@@ -13,6 +13,9 @@ import net.minecraft.tileentity.TileEntityChest;
 import net.minecraft.world.IBlockAccess;
 import net.minecraftforge.common.util.ForgeDirection;
 
+import com.gtnewhorizon.gtnhlib.capability.item.ItemSink;
+import com.gtnewhorizon.gtnhlib.item.InsertionItemStack;
+
 import de.maxhenkel.pipez.blocks.tileentity.PipeTileEntity;
 
 public final class InventoryUtils {
@@ -107,6 +110,25 @@ public final class InventoryUtils {
         return true;
     }
 
+    public static int getMaxStackSize(IInventory inv, ItemStack stack) {
+        return getMaxStackSize(inv.getInventoryStackLimit(), stack);
+    }
+
+    private static int getMaxStackSize(int invLimit, ItemStack stack) {
+        int itemMax = stack.getMaxStackSize();
+        if (invLimit <= 64) {
+            return Math.min(itemMax, invLimit);
+        }
+        if (invLimit == Integer.MAX_VALUE) {
+            return Integer.MAX_VALUE;
+        }
+        long scaled = ((long) invLimit * itemMax) / 64L;
+        if (scaled >= Integer.MAX_VALUE) {
+            return Integer.MAX_VALUE;
+        }
+        return Math.min(invLimit, Math.max(itemMax, (int) scaled));
+    }
+
     public static boolean isFull(IInventory inv, ForgeDirection side) {
         return isFull(inv, getAccessibleSlots(inv, side));
     }
@@ -118,7 +140,7 @@ public final class InventoryUtils {
             if (stack == null) {
                 return false;
             }
-            if (stack.stackSize < Math.min(stack.getMaxStackSize(), invLimit)) {
+            if (stack.stackSize < getMaxStackSize(invLimit, stack)) {
                 return false;
             }
         }
@@ -237,11 +259,53 @@ public final class InventoryUtils {
         return totalMoved;
     }
 
+    /**
+     * Moves up to {@code maxAmount} items from {@code source} into a GTNHLib {@link ItemSink} without calling
+     * {@link IInventory#markDirty()} on {@code source}.
+     */
+    public static int moveItemsToSinkNoDirty(IInventory source, ForgeDirection sourceSide, int[] sourceSlots,
+        ItemSink destination, @Nullable Predicate<ItemStack> predicate, int maxAmount) {
+        if (maxAmount <= 0 || sourceSlots.length == 0) {
+            return 0;
+        }
+
+        int remaining = maxAmount;
+        int totalMoved = 0;
+        InsertionItemStack insertion = new InsertionItemStack();
+
+        for (int srcSlot : sourceSlots) {
+            if (remaining <= 0) {
+                break;
+            }
+            ItemStack srcStack = source.getStackInSlot(srcSlot);
+            if (srcStack == null || srcStack.stackSize <= 0) {
+                continue;
+            }
+            if (!canExtract(source, srcSlot, srcStack, sourceSide)) {
+                continue;
+            }
+            if (predicate != null && !predicate.test(srcStack)) {
+                continue;
+            }
+
+            int toMove = Math.min(remaining, srcStack.stackSize);
+            insertion.set(srcStack, toMove);
+            int uninserted = destination.store(insertion);
+            int inserted = Math.max(0, toMove - Math.max(0, uninserted));
+            if (inserted > 0) {
+                source.decrStackSize(srcSlot, inserted);
+                remaining -= inserted;
+                totalMoved += inserted;
+            }
+        }
+
+        return totalMoved;
+    }
+
     private static int insertStack(IInventory destination, ForgeDirection destSide, int[] destSlots, ItemStack template,
         int amount) {
         int remaining = amount;
-        int invLimit = destination.getInventoryStackLimit();
-        int maxStackSize = Math.min(template.getMaxStackSize(), invLimit);
+        int maxStackSize = getMaxStackSize(destination, template);
         int firstEmptyIndex = -1;
 
         // Pass 1: merge into existing partial stacks while noting the first empty slot
@@ -265,8 +329,9 @@ public final class InventoryUtils {
             }
             int canAdd = Math.min(remaining, maxStackSize - existing.stackSize);
             if (canAdd > 0) {
-                existing.stackSize += canAdd;
-                destination.setInventorySlotContents(dstSlot, existing);
+                ItemStack merged = existing.copy();
+                merged.stackSize = existing.stackSize + canAdd;
+                destination.setInventorySlotContents(dstSlot, merged);
                 remaining -= canAdd;
                 if (remaining <= 0) {
                     return amount;

@@ -11,6 +11,8 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.StatCollector;
 import net.minecraftforge.common.util.ForgeDirection;
 
+import com.gtnewhorizon.gtnhlib.capability.item.ItemSink;
+
 import de.maxhenkel.pipez.Filter;
 import de.maxhenkel.pipez.ItemFilter;
 import de.maxhenkel.pipez.PipezMod;
@@ -34,7 +36,7 @@ public class ItemPipeType extends PipeType<ItemStack> {
 
     @Override
     public boolean canInsert(PipeTileEntity.Connection connection) {
-        return connection.getItemInventory() != null;
+        return connection.getItemSink() != null || connection.getItemInventory() != null;
     }
 
     @Override
@@ -132,6 +134,7 @@ public class ItemPipeType extends PipeType<ItemStack> {
             itemsToTransfer = availableInSource;
         }
 
+        ItemSink[] destSinks = new ItemSink[connCount];
         IInventory[] destInvs = new IInventory[connCount];
         int[][] destSlotArrays = new int[connCount][];
         boolean[] exhausted = new boolean[connCount];
@@ -140,6 +143,16 @@ public class ItemPipeType extends PipeType<ItemStack> {
 
         for (int i = 0; i < connCount; i++) {
             PipeTileEntity.Connection connection = connections.get(i);
+            ItemSink sink = connection.getItemSink();
+            if (sink != null) {
+                if (sink.mayAcceptItems()) {
+                    destSinks[i] = sink;
+                    activeCount++;
+                    continue;
+                }
+                exhausted[i] = true;
+                continue;
+            }
             IInventory destination = connection.getItemInventory();
             if (destination != null) {
                 int[] slots = InventoryUtils.getAccessibleSlots(destination, connection.getDirection());
@@ -181,20 +194,28 @@ public class ItemPipeType extends PipeType<ItemStack> {
                 PipeTileEntity.Connection connection = connections.get(idx);
                 Predicate<ItemStack> predicate = noFilters ? null
                     : stack -> canInsert(connection, stack, filters) != blacklist;
-                int moved = InventoryUtils.moveItemsNoDirty(
-                    source,
-                    sourceSide,
-                    sourceSlots,
-                    destInvs[idx],
-                    connection.getDirection(),
-                    destSlotArrays[idx],
-                    predicate,
-                    share);
+                int moved;
+                if (destSinks[idx] != null) {
+                    moved = InventoryUtils
+                        .moveItemsToSinkNoDirty(source, sourceSide, sourceSlots, destSinks[idx], predicate, share);
+                } else {
+                    moved = InventoryUtils.moveItemsNoDirty(
+                        source,
+                        sourceSide,
+                        sourceSlots,
+                        destInvs[idx],
+                        connection.getDirection(),
+                        destSlotArrays[idx],
+                        predicate,
+                        share);
+                }
 
                 remainingActiveInSweep--;
                 if (moved > 0) {
                     sourceDirty = true;
-                    destDirty[idx] = true;
+                    if (destInvs[idx] != null) {
+                        destDirty[idx] = true;
+                    }
                     itemsToTransfer -= moved;
                     remainingInSweep -= moved;
                     progressed = true;
@@ -221,7 +242,7 @@ public class ItemPipeType extends PipeType<ItemStack> {
         if (sourceDirty) {
             InventoryUtils.markDirtyIfNeeded(source);
             for (int i = 0; i < connCount; i++) {
-                if (destDirty[i]) {
+                if (destDirty[i] && destInvs[i] != null) {
                     InventoryUtils.markDirtyIfNeeded(destInvs[i]);
                 }
             }
@@ -252,6 +273,24 @@ public class ItemPipeType extends PipeType<ItemStack> {
 
         boolean sourceDirty = false;
         for (PipeTileEntity.Connection connection : connections) {
+            Predicate<ItemStack> predicate = noFilters ? null
+                : stack -> canInsert(connection, stack, filters) != blacklist;
+            ItemSink sink = connection.getItemSink();
+            if (sink != null) {
+                if (!sink.mayAcceptItems()) {
+                    continue;
+                }
+                int moved = InventoryUtils
+                    .moveItemsToSinkNoDirty(source, sourceSide, sourceSlots, sink, predicate, itemsToTransfer);
+                if (moved > 0) {
+                    sourceDirty = true;
+                    itemsToTransfer -= moved;
+                    if (itemsToTransfer <= 0) {
+                        break;
+                    }
+                }
+                continue;
+            }
             IInventory destination = connection.getItemInventory();
             if (destination == null) {
                 continue;
@@ -260,8 +299,6 @@ public class ItemPipeType extends PipeType<ItemStack> {
             if (destSlots.length == 0 || InventoryUtils.isFull(destination, destSlots)) {
                 continue;
             }
-            Predicate<ItemStack> predicate = noFilters ? null
-                : stack -> canInsert(connection, stack, filters) != blacklist;
             int moved = InventoryUtils.moveItemsNoDirty(
                 source,
                 sourceSide,

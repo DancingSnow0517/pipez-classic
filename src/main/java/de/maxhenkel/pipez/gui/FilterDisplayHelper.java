@@ -20,8 +20,8 @@ import net.minecraftforge.oredict.OreDictionary;
 
 import com.cleanroommc.modularui.api.MCHelper;
 import com.cleanroommc.modularui.utils.fluid.FluidInteractions;
+import com.gtnewhorizon.gtnhlib.blockpos.BlockPos;
 
-import de.maxhenkel.pipez.BlockPos;
 import de.maxhenkel.pipez.DirectionalPosition;
 import de.maxhenkel.pipez.Filter;
 import de.maxhenkel.pipez.FluidFilter;
@@ -188,7 +188,7 @@ public final class FilterDisplayHelper {
         tooltip.add(
             StatCollector.translateToLocalFormatted(
                 "tooltip.pipez.filter.destination_distance",
-                EnumChatFormatting.DARK_GREEN + String.valueOf(pos.distManhattan(pipePos)) + EnumChatFormatting.RESET));
+                EnumChatFormatting.DARK_GREEN + String.valueOf(pos.gridDistance(pipePos)) + EnumChatFormatting.RESET));
         tooltip.add(
             StatCollector.translateToLocalFormatted(
                 "tooltip.pipez.filter.destination_side",
